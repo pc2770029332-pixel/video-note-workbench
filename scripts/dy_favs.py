@@ -642,7 +642,208 @@ def save_favs(data):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-async def do_sync(limit, rounds, visible=False):
+# ------------------------------------------------------- 官方 CLI 通道（首选）
+# 抖音开放平台 2026-12 上线的 douyin-open-cli，一条命令就能拿到收藏全量：
+# 标题、封面直链、分享链接、点赞/评论/收藏/分享四个数、作者昵称。
+# 比 headless Chrome 滚页面抓 DOM 稳得多（抖音改版不影响），但登录态只有 6 小时，
+# 过期就自动退回 Chrome 方案。可用 DOUYIN_SOURCE=official|chrome|auto 强制切换。
+CLI_BIN = (os.environ.get("DOUYIN_CLI_BIN")
+           or shutil.which("douyin-open-cli")
+           or os.path.join(HOME, ".local", "bin", "douyin-open-cli"))
+CLI_TIMEOUT = int(os.environ.get("DOUYIN_CLI_TIMEOUT", "40"))
+EXTRA_KEYS = ("likes", "comments", "collects", "shares", "author", "share_url")
+
+
+def cli_available():
+    return bool(CLI_BIN) and os.path.isfile(CLI_BIN) and os.access(CLI_BIN, os.X_OK)
+
+
+def _cli(*args, **kw):
+    """跑一次 douyin-open-cli。所有命令都吐 JSON，返回 (ok, 解析后的 dict)。"""
+    try:
+        p = subprocess.run([CLI_BIN] + list(args), capture_output=True, text=True,
+                           timeout=kw.get("timeout") or CLI_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return False, {"error": "调用超时"}
+    except Exception as exc:
+        return False, {"error": str(exc)[:200]}
+    raw = (p.stdout or "").strip()
+    try:
+        return True, json.loads(raw)
+    except ValueError:
+        return False, {"error": "返回的不是 JSON",
+                       "raw": raw[:300], "stderr": (p.stderr or "")[:300]}
+
+
+def cli_login_state(timeout=None):
+    """官方通道登录态。返回 (状态, 说明)，状态为 True/False/None。
+
+    None 表示「没查出来」（典型是 CLI 启动太慢超时了），不等于不能用，
+    别把它当成「不可用」去误导用户。
+    """
+    if not cli_available():
+        return False, "没找到 douyin-open-cli（默认在 ~/.local/bin/）"
+    ok, d = _cli("auth", "status", timeout=timeout or CLI_TIMEOUT)
+    if not ok:
+        if "超时" in str(d.get("error", "")):
+            return None, "检测超时（CLI 启动较慢），未确认状态；同步时会直接试"
+        return None, "官方 CLI 没响应：%s" % d.get("error", "未知")
+    sd = d.get("data") or {}
+    if not sd.get("logged_in"):
+        return False, "官方 CLI 未登录或登录态已过期"
+    return True, "已登录，有效期至 %s" % (sd.get("expires_at", "")[:19].replace("T", " "))
+
+
+def _official_item(it):
+    """把官方返回的一条收藏，转成缓存里的条目格式（字段只增不改）。"""
+    info = it.get("ItemInfo") or {}
+    base = info.get("BaseInfo") or {}
+    vid = base.get("Id") or it.get("Id")
+    if not vid:
+        return None
+    vid = str(vid)
+    stats = info.get("StatisticsInfo") or {}
+    covers = ((info.get("VideoInfo") or {}).get("Cover") or {}).get("UrlList") or []
+    share = (info.get("ShareInfo") or {}).get("Url") or ""
+    title = (base.get("ItemTitle") or "").strip()
+    if not title:
+        title = (base.get("Desc") or "").strip().split("\n")[0][:80]
+    author = ""
+    for v in (it.get("RelatedUserInfo") or {}).values():
+        nick = ((v or {}).get("BaseInfo") or {}).get("Nickname")
+        if nick:
+            author = nick
+            break
+    rec = {
+        # url 保持和 Chrome 通道完全一致，别把 iesdouyin 分享链塞进来，
+        # 否则 pipeline 里的下载解析会拿到另一种形态的链接
+        "id": vid,
+        "url": "https://www.douyin.com/video/" + vid,
+        "title": title,
+        "cover": covers[0] if covers else "",
+        "likes": stats.get("DiggCountI64"),
+        "comments": stats.get("CommentCountI64"),
+        "collects": stats.get("CollectCount"),
+        "shares": stats.get("ShareCountI64"),
+        "author": author,
+        "share_url": share,
+    }
+    return rec
+
+
+def official_favs(limit):
+    """用官方 CLI 抓收藏。成功返回 (按 id 索引的条目, 说明)；不可用返回 (None, 原因)。
+
+    这里不先跑 auth status 探登录态——CLI 每次启动的开销不小，
+    直接打 favorites，没登录它自己会报错，省一次进程启动。
+    """
+    if not cli_available():
+        return None, "没找到 douyin-open-cli（默认在 ~/.local/bin/）"
+    found = {}
+    cursor = None
+    pages = int(os.environ.get("DOUYIN_CLI_PAGES", "20"))
+    for _ in range(pages):
+        if len(found) >= limit:
+            break
+        args = ["user", "favorites", "--count", "30"]
+        if cursor:
+            args += ["--max-time", str(cursor)]  # 游标是微秒
+        ok, resp = _cli(*args)
+        if not ok:
+            return (found, "官方通道中断，已拿 %d 条：%s" % (len(found), resp.get("error"))) \
+                if found else (None, "官方通道失败：%s" % resp.get("error"))
+        if not resp.get("ok"):
+            err = ((resp.get("data") or {}).get("err_msg")
+                   or (resp.get("error") or {}).get("message") or "未知错误")
+            return (found, "官方接口报错，已拿 %d 条：%s" % (len(found), err)) \
+                if found else (None, "官方接口报错：%s" % err)
+        page = ((resp.get("data") or {}).get("data") or {})
+        items = page.get("Items") or []
+        if not items:
+            break
+        fresh = 0
+        for it in items:
+            rec = _official_item(it)
+            if rec and rec["id"] not in found:
+                found[rec["id"]] = rec
+                fresh += 1
+        if not fresh or not page.get("HasMore"):
+            break
+        nxt = page.get("Cursor")
+        if not nxt or nxt == cursor:
+            break
+        cursor = nxt
+        time.sleep(0.25)
+    if not found:
+        return None, "官方通道返回空列表（收藏夹是空的，或者权限不够）"
+    return found, "官方 CLI（%d 条）" % len(found)
+
+
+def store_favs(found, source):
+    """把抓到的条目合并进缓存并落盘。两条通道共用，保证产出格式一致。"""
+    prev = load_favs()
+    prev_items = prev.get("items", {}) or {}
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    items = []
+    seen = set()
+    for k, v in found.items():
+        old = prev_items.get(k, {})
+        seen.add(k)
+        rec = {
+            "id": k, "url": v.get("url") or ("https://www.douyin.com/video/" + k),
+            "title": v.get("title") or old.get("title") or "",
+            "cover": v.get("cover") or old.get("cover") or "",
+            "first_seen": old.get("first_seen") or now,
+            "last_seen": now,
+        }
+        for ek in EXTRA_KEYS:
+            val = v.get(ek)
+            if val not in (None, "", 0):
+                rec[ek] = val
+            elif ek in old:
+                rec[ek] = old[ek]
+        items.append(rec)
+    # 这一轮没刷到的旧条目继续留着（限制条数时不会把历史缓存冲掉）
+    for k, old in prev_items.items():
+        if k in seen or not isinstance(old, dict):
+            continue
+        items.append(dict(old, last_seen=old.get("last_seen") or now))
+    items.sort(key=lambda x: x.get("first_seen", ""), reverse=True)
+    data = {"items": {it["id"]: it for it in items}, "updated": now,
+            "count": len(items)}
+    save_favs(data)
+    save_state(logged_in=True, note="收藏夹已同步",
+               fav_count=len(items), fav_updated=now)
+    return {"ok": True, "count": len(items), "items": items,
+            "updated": now, "source": source}
+
+
+async def do_sync(limit, rounds, visible=False, source="auto"):
+    source = (source or "auto").strip().lower()
+    if source in ("auto", "official"):
+        got, note = official_favs(limit)
+        if got:
+            payload = store_favs(got, note)
+            payload["official"] = True
+            print(json.dumps(payload, ensure_ascii=False))
+            return 0
+        if source == "official":
+            save_state(logged_in=False, note=note)
+            print(json.dumps({"ok": False, "need_login": True, "note": note},
+                             ensure_ascii=False))
+            return 2
+        # auto 模式：官方通道不通就安静退回 Chrome，只把原因记在输出里
+        official_note = note
+    else:
+        official_note = ""
+    payload = await _chrome_sync(limit, rounds, visible)
+    if official_note and isinstance(payload, dict):
+        payload["official_skipped"] = official_note
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0 if payload.get("ok") else (2 if payload.get("need_login") else 3)
+
+
+async def _chrome_sync(limit, rounds, visible=False):
     launch(visible=visible)
     cdp = await CDP().connect()
     found = {}
@@ -655,7 +856,7 @@ async def do_sync(limit, rounds, visible=False):
             # 被风控拦了：换成可见窗口再来一次
             await cdp.close()
             kill_browser()
-            return await do_sync(limit, rounds, visible=True)
+            return await _chrome_sync(limit, rounds, visible=True)
         # 注意：抖音对未登录访客也会伪造 /user/self 页面（随机昵称 + 空收藏），
         # 所以不能靠 URL 或页面长相判断登录，只能靠「真的抓到视频」。
         info = await session_info(cdp)
@@ -734,40 +935,10 @@ async def do_sync(limit, rounds, visible=False):
                 note = "还没登录抖音，点「窗口登录」扫一次码"
                 need = True
             save_state(logged_in=False if need else True, note=note)
-            print(json.dumps({"ok": False, "need_login": need, "note": note,
-                              "session": info, "snippet": body[:160]},
-                             ensure_ascii=False))
-            return 2 if need else 3
+            return {"ok": False, "need_login": need, "note": note,
+                    "session": info, "snippet": body[:160]}
 
-        prev = load_favs()
-        prev_items = prev.get("items", {}) or {}
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
-        items = []
-        seen = set()
-        for k, v in found.items():
-            old = prev_items.get(k, {})
-            seen.add(k)
-            items.append({
-                "id": k, "url": v.get("url") or ("https://www.douyin.com/video/" + k),
-                "title": v.get("title") or old.get("title") or "",
-                "cover": v.get("cover") or old.get("cover") or "",
-                "first_seen": old.get("first_seen") or now,
-                "last_seen": now,
-            })
-        # 这一轮没刷到的旧条目继续留着（限制条数时不会把历史缓存冲掉）
-        for k, old in prev_items.items():
-            if k in seen or not isinstance(old, dict):
-                continue
-            items.append(dict(old, last_seen=old.get("last_seen") or now))
-        items.sort(key=lambda x: x.get("first_seen", ""), reverse=True)
-        data = {"items": {it["id"]: it for it in items}, "updated": now,
-                "count": len(items)}
-        save_favs(data)
-        save_state(logged_in=True, note="收藏夹已同步",
-                   fav_count=len(items), fav_updated=now)
-        print(json.dumps({"ok": True, "count": len(items), "items": items,
-                          "updated": now, "source": note}, ensure_ascii=False))
-        return 0
+        return store_favs(found, note or "Chrome")
     finally:
         await cdp.close()
 
@@ -787,6 +958,11 @@ def do_status():
         "fav_updated": favs.get("updated", ""),
         "profile": PROFILE,
     }
+    # 官方通道状态：装了没、登录了没、还能用多久。
+    # 用短 timeout 探，CLI 启动慢的环境里别把整个 status 卡住。
+    ok, why = cli_login_state(timeout=8)
+    result["official"] = {"available": cli_available(), "usable": ok, "note": why,
+                          "bin": CLI_BIN if cli_available() else ""}
     if running:
         async def probe():
             cdp = await CDP().connect()
@@ -821,6 +997,9 @@ def main():
     ap.add_argument("--wait", type=int, default=180)
     ap.add_argument("--headful", action="store_true",
                     help="sync 时把 Chrome 窗口摆到屏幕内（默认离屏）")
+    ap.add_argument("--source", default=os.environ.get("DOUYIN_SOURCE", "auto"),
+                    choices=["auto", "official", "chrome"],
+                    help="收藏抓取通道：auto=官方优先失败退回 Chrome（默认）")
     args = ap.parse_args()
 
     if args.cmd == "status":
@@ -828,7 +1007,8 @@ def main():
     elif args.cmd == "login":
         asyncio.run(do_login(args.mode, args.wait))
     elif args.cmd == "sync":
-        code = asyncio.run(do_sync(args.limit, args.rounds, visible=args.headful))
+        code = asyncio.run(do_sync(args.limit, args.rounds,
+                                   visible=args.headful, source=args.source))
         sys.exit(code)
     elif args.cmd == "import":
         sys.exit(asyncio.run(do_import()))

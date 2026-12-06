@@ -142,6 +142,56 @@ Obsidian 那边（默认 `/Users/pengzhi/知识库/AI 知识库`）：
 
 ## 八、抖音收藏夹：自动取链接，不用粘
 
+### 8.1 两条通道，默认官方优先
+
+同步收藏有两条路，程序会自动挑：
+
+| | 官方 CLI 通道（首选） | Chrome 通道（兜底） |
+|---|---|---|
+| 原理 | 抖音开放平台官方接口 | headless Chrome 滚页面抓 DOM |
+| 速度 | **211 条约 20 秒** | 滚一页等一页，慢得多 |
+| 抖音改版 | 不受影响 | 一改版就废 |
+| 额外数据 | **点赞 / 评论 / 收藏 / 分享 四个数 + 作者名** | 只有标题和封面 |
+| 登录 | 扫一次码，**6 小时过期** | 扫一次码，几个月有效 |
+| 需要装 | `douyin-open-cli` | 本机 Chrome |
+
+顺序是：**先试官方 → 不通就安静退回 Chrome**。所以官方登录态过期了也不会中断，
+只是当次变慢、且拿不到互动数。
+
+手动指定通道：
+
+```bash
+python3 scripts/dy_favs.py sync --source official   # 只走官方，不通就报错
+python3 scripts/dy_favs.py sync --source chrome     # 只走 Chrome
+python3 scripts/dy_favs.py sync                     # auto（默认）
+```
+
+也可以用环境变量 `DOUYIN_SOURCE=official|chrome|auto` 固定下来。
+
+### 8.2 装官方 CLI（一次性）
+
+```bash
+tmp_dir="$(mktemp -d)"
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  'https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/install.sh' \
+  --output "$tmp_dir/install.sh" && sh "$tmp_dir/install.sh"
+douyin-open-cli auth login          # 抖音 App 扫码
+```
+
+装到 `~/.local/bin/douyin-open-cli`（19MB 单文件）+ `~/.agents/skills/douyin-open-cli/`。
+**不装也能用**，只是走 Chrome 通道。卸载就是删掉这两个路径。
+
+查状态：`python3 scripts/dy_favs.py status` 里的 `official` 字段会告诉你
+装没装、登录了没、还能用到几点。
+
+> **官方 CLI 的真实能力（2026-12-06 实测 v1.0.12）**：只有 `auth` / `user favorites` /
+> `video list` / `video text` / `self update` 五组八条命令，**全是只读**。
+> 没有搜索、没有评论、没有发布。`video text` 只对**自己发的视频**有效
+> （他人视频报 `err_no 28001007 只能查自己的视频`），而且返回纯文本、**没有时间戳**，
+> 所以**不能**用来替代本地转写。宣传稿里说的「AI 代发视频、替你回评论」并不存在。
+
+### 8.3 原来的 Chrome 流程（还在，兜底用）
+
 界面上「抖音收藏」那一页，走三步：
 
 1. **登录一次** —— 点「窗口登录」，弹出专用 Chrome 窗口，扫码登一次。
@@ -220,3 +270,8 @@ python3 scripts/dy_favs.py stop            # 关掉专用 Chrome
 6. **抖音登录会过期**（一般几个月）：`wb_douyin_import` / 界面会明确提示「Chrome 登录已过期」，
    重新扫一次码即可，收藏缓存和跑过的记录都不会丢。
 7. **抖音会改版**：收藏页的 DOM 结构变了，抓取脚本（`scripts/dy_favs.py` 里的 `HARVEST_JS`）要跟着改。
+   走官方通道时不受影响。
+8. **官方 CLI 登录态只有 6 小时**（实测 16:55 登录 → 22:55 过期，宣传说 1 天是不准的）。
+   过期后当次同步会自动退回 Chrome 通道，互动数拿不到；想恢复就再跑一次
+   `douyin-open-cli auth login`。
+9. **官方 CLI 拿不到播放量 / 完播率 / 涨粉数**，只有点赞、评论、收藏、分享四个数。
