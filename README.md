@@ -58,20 +58,33 @@ Obsidian 那边（默认 `/Users/pengzhi/知识库/AI 知识库`）：
 
 ---
 
-## 四、转写引擎：现在只能用本地的
+## 四、转写引擎：本地能用，云端建议接 Groq
 
-**硅基流动那条免费线断了。** 2026-10-28 实测：连原本免费的 `FunAudioLLM/SenseVoiceSmall`
-都返回 402 `{"code":30001,"message":"Sorry, your account balance is insufficient"}`，
-`/v1/user/info` 也返 410 下线。所以默认引擎是 **local**。
+2026-12-06 实测三条线：
 
 | 引擎 | 状态 | 速度（6分20秒视频） | 花钱 |
 |---|---|---|---|
-| **local**（faster-whisper small，6 线程） | ✅ 能用，离线 | 约 5–7 分钟 | 0 |
-| siliconflow（SenseVoiceSmall） | ❌ 402 余额不足 | 约 40 秒 | 要充值/实名 |
-| groq（whisper-large-v3-turbo） | 没 key，没测 | 预计 10 秒内 | 免费 8 小时/天 |
+| **local**（sherpa-onnx Paraformer，纯 CPU） | ✅ 能用，离线 | 几分钟（比 whisper 快 8~12 倍） | 0 |
+| **groq**（whisper-large-v3-turbo） | ⚠️ 代码通，**缺 Key** | 约 10 秒 | **免费**，每天约 2000 次 / 8 小时音频 |
+| siliconflow（SenseVoiceSmall） | ❌ 账户余额 0，所有语音模型返 402 | 约 40 秒 | 要充值 |
 
-想恢复云端：去 https://cloud.siliconflow.cn 实名 + 充一点钱，设置里把引擎切回 siliconflow。
-云端代价是**时间戳按字数估算**（接口不返回分段），本地 whisper 的时间戳是准的。
+> 硅基流动不是「免费模型下架」，是**账户没钱**：`SenseVoiceSmall` 和 `TeleSpeechASR`
+> 都返 `402 {"code":30001,"message":"Sorry, your account balance is insufficient"}`，
+> `/v1/user/info` 也已 410 下线。
+
+### 接 Groq（3 分钟，不用信用卡）
+
+1. 打开 <https://console.groq.com/keys>，用 Google / GitHub 账号登录
+2. 点 **Create API Key**，名字随便写（比如 `video-workbench`），复制出来的 `gsk_...`
+   —— **只显示一次**，先粘到记事本里
+3. 工作台 → 左下「⚙︎ 设置」→ 找到 **「Groq API Key（云端转写用，免费）」** → 粘贴 → 保存
+4. 点右上角的 **「测试云端转写」** —— 显示「✅ 连通」就成了
+5. 主界面「转写」下拉选 **「云端 · Groq（免费）」**，或者留在「云端优先 → 本地兜底」
+   （auto 会自己挑有 Key 的那个，Groq 优先）
+
+云端代价：**时间戳按字数估算**，不是真对齐。要精确字幕就用本地。
+
+**不想花这 3 分钟也行**：本地引擎照样跑，只是慢。云端挂掉时程序会自动退回本地，不会中断。
 
 ---
 

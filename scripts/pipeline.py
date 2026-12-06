@@ -328,7 +328,15 @@ def transcribe(media, dest, mode):
         provider = mode
     else:
         configured = (os.environ.get("ASR_PROVIDER") or "").strip().lower()
-        provider = configured if configured in ("siliconflow", "groq") else "siliconflow"
+        if configured in ("siliconflow", "groq"):
+            provider = configured
+        elif (os.environ.get("GROQ_API_KEY") or "").strip():
+            provider = "groq"          # auto：有 Groq 先用它，免费额度最大
+        elif (os.environ.get("SILICONFLOW_API_KEY") or "").strip():
+            provider = "siliconflow"
+        else:
+            log("没配任何云端密钥，直接用本地引擎")
+            return run_local_or_fail()
     if provider == "local":
         return run_local_or_fail()
 
