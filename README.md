@@ -1,0 +1,222 @@
+# 视频转笔记 · 工作台
+
+把抖音 / B站 / YouTube 的视频，变成放进 Obsidian 的蒸馏笔记。
+双击 `启动工作台.command` 就能用，在浏览器里操作。
+
+---
+
+## 一、怎么用
+
+1. 双击 **`启动工作台.command`** —— 弹出终端窗口，自动打开 `http://127.0.0.1:8765`
+2. 把视频链接粘进中间的大框，**一行一个**（可以一次粘一堆，排队跑）
+3. 点「开始」
+4. 跑完右栏出笔记，左边「历史产出」里随时能翻回来看
+
+> 关掉终端窗口 = 停掉工作台。数据都在本地，不会丢。
+
+**懒得粘链接？** 切到左边的「抖音收藏」页，登录一次（或勾上自动同步），
+之后它会自己把收藏夹里的视频拉下来跑 —— 见 [第八节](#八抖音收藏夹自动取链接不用粘)。
+
+---
+
+## 二、它到底做了什么
+
+```
+链接
+ └→ 解析真实地址（抖音要过 a_bogus 签名 + headless Chrome 抠无水印直链）
+ └→ 下载视频到 output/<标题>/视频.mp4
+ └→ 转写（本地 faster-whisper 或云端，带时间戳）
+ └→ 蒸馏成笔记（LLM；没有模型时降级成骨架）
+ └→ 落进 Obsidian：笔记 + 原文 + 索引 + 地图清单
+```
+
+界面上那五根进度条就是这五步：**解析 → 下载 → 转写 → 蒸馏 → 落盘**。
+
+---
+
+## 三、产出长什么样
+
+`output/<标题>/` 里：
+
+| 文件 | 说明 |
+|---|---|
+| `视频.mp4` | 原片（设置里可改成用完就删） |
+| `转写.txt` | `[mm:ss -> mm:ss] 正文`，带时间戳 |
+| `蒸馏笔记.md` | Obsidian 笔记，frontmatter 齐全 |
+| `信息.txt` | 标题、来源、时长、抓取时间 |
+
+Obsidian 那边（默认 `/Users/pengzhi/知识库/AI 知识库`）：
+
+```
+06 文档与内容/
+├── 视频蒸馏/
+│   ├── <标题>.md              ← 蒸馏笔记
+│   ├── 00 视频笔记索引.md      ← 自动维护
+│   └── _原文/<标题> 转写.md    ← 转写留底，笔记末尾有双链
+└── 00 地图.md                  ← 「笔记清单」表格自动加一行
+```
+
+---
+
+## 四、转写引擎：现在只能用本地的
+
+**硅基流动那条免费线断了。** 2026-10-28 实测：连原本免费的 `FunAudioLLM/SenseVoiceSmall`
+都返回 402 `{"code":30001,"message":"Sorry, your account balance is insufficient"}`，
+`/v1/user/info` 也返 410 下线。所以默认引擎是 **local**。
+
+| 引擎 | 状态 | 速度（6分20秒视频） | 花钱 |
+|---|---|---|---|
+| **local**（faster-whisper small，6 线程） | ✅ 能用，离线 | 约 5–7 分钟 | 0 |
+| siliconflow（SenseVoiceSmall） | ❌ 402 余额不足 | 约 40 秒 | 要充值/实名 |
+| groq（whisper-large-v3-turbo） | 没 key，没测 | 预计 10 秒内 | 免费 8 小时/天 |
+
+想恢复云端：去 https://cloud.siliconflow.cn 实名 + 充一点钱，设置里把引擎切回 siliconflow。
+云端代价是**时间戳按字数估算**（接口不返回分段），本地 whisper 的时间戳是准的。
+
+---
+
+## 五、蒸馏：现在用 DeepSeek，出的是正经笔记
+
+蒸馏要的就是一个能跑 `POST {base_url}/chat/completions` 的模型，任何 OpenAI 兼容的都能用
+（Anthropic `/v1/messages`、Gemini 原生协议不行，得有兼容层）。
+
+现在配的是：
+
+| 项 | 值 |
+|---|---|
+| `DISTILL_PROVIDER` | `deepseek` |
+| `DISTILL_BASE_URL` | `https://freesharenow.com/v1` |
+| `DISTILL_MODEL` | `deepseek-v4.1-flash` |
+| `DISTILL_MAX_TOKENS` | `8192` |
+
+实测：一条 32 秒短视频，取到正文约 12–26 秒，出 2000 字左右的结构化笔记
+（frontmatter 齐全、结论在首屏、方法论带 `[mm:ss]` 时间戳、分类写进属性与 tags）。
+没配模型时仍会 **rules 降级**（按关键词抽句子，`status: 待蒸馏`），链路不会断。
+
+要点：
+
+- `deepseek-v4.1-flash` 是**推理型**模型，会先吃一段 reasoning token。若笔记被截断，把
+  `DISTILL_MAX_TOKENS` 调更大；纯文本模型（`deepseek-chat`）不需要这么大
+- 不建议用带思维链的 `*-reasoner`：忽略 temperature、爱把 frontmatter 写坏
+- 长视频按 ~90 秒切块分别蒸馏，最后一步合并；合并那步输出最长，`DISTILL_MAX_TOKENS` 给它留够
+
+三条换模型的路：
+
+1. **官方 DeepSeek** —— 设置里 provider 选 `deepseek`，key 填 `sk-...`，模型 `deepseek-chat`（便宜、稳）
+2. **换一家** —— 设置里改 `DISTILL_BASE_URL` + `DISTILL_API_KEY`，任何 OpenAI 兼容的都行
+3. **本地 Ollama** —— 装 ollama 拉个 qwen2.5:7b，`DISTILL_BASE_URL=http://localhost:11434/v1`
+
+改完点「测试模型」，显示可用就成。之后重跑一次，笔记会覆盖成蒸馏版。
+
+---
+
+## 六、界面里的顺手功能
+
+- **笔记里的 `[03:24]` 可以点** —— 点一下右边播放器跳到那一秒（Whishper 的做法）
+- **编辑** —— 网页里直接改笔记，保存写回 `.md`
+- **导出** —— `.md` / `.srt` 字幕
+- **在 Obsidian 打开 / 在 Finder 显示** —— 不用自己翻文件
+- **设置里密钥留空 = 不修改**，填了才覆盖
+
+---
+
+## 七、命令行也能用
+
+```bash
+./scripts/summarize.sh "https://v.douyin.com/xxxx/"      # 一条龙
+./scripts/summarize.sh --ui                              # 起网页
+./scripts/summarize.sh --check                           # 测云端密钥
+```
+
+| 文件 | 干什么 |
+|---|---|
+| `scripts/pipeline.py` | 唯一编排器，网页和命令行都走它 |
+| `scripts/douyin_fetch.py` | 抖音：headless Chrome + a_bogus 签名 |
+| `scripts/transcribe_any.py` | 本地 faster-whisper 转写 |
+| `scripts/transcribe_cloud.py` | 云端转写（切块 + 拼时间戳） |
+| `scripts/distill.py` | 蒸馏笔记（LLM / rules 降级） |
+| `scripts/publish.py` | 落进 Obsidian + 维护索引和地图 |
+| `server/app.py` | 本地 Web 服务 |
+
+---
+
+## 八、抖音收藏夹：自动取链接，不用粘
+
+界面上「抖音收藏」那一页，走三步：
+
+1. **登录一次** —— 点「窗口登录」，弹出专用 Chrome 窗口，扫码登一次。
+   （登录成功的唯一标准是**真能抓到收藏页的视频**，不是某个 cookie —— 抖音的 `LOGIN_STATUS`
+   在 PC 网页版已经不再写了，别被它误导。）
+   登录态存在 `~/.video-workbench/chrome-profile`，之后**一直有效**，不用反复扫。
+   （本机 Chrome 里抖音还登着的话，点「用 Chrome 登录态」可以免扫码直接搬过来。）
+2. **同步收藏** —— 自动打开收藏页、往下滚，把所有视频链接收进本地缓存
+   （`~/.video-workbench/douyin_favs.json`），带封面和标题，界面上排成网格。
+3. **勾选入队 / 一键跑完** —— 选中的灌进同一条流水线；跑过的 id 记在
+   `~/.video-workbench/queued_ids.json`，下次不会重复处理。
+
+打开第 2 步的**「自动同步」开关**（`DOUYIN_AUTOSYNC=on`，间隔默认 30 分钟）之后，
+工作台自己定时抓收藏、把新视频排队跑完 —— 你连界面都不用点。
+
+命令行等价物：
+
+```bash
+python3 scripts/dy_favs.py status          # 登录态 + 缓存情况
+python3 scripts/dy_favs.py login --mode window
+python3 scripts/dy_favs.py import          # 借本机 Chrome 登录态
+python3 scripts/dy_favs.py sync --limit 80 # 抓收藏（离线无窗口）
+python3 scripts/dy_favs.py stop            # 关掉专用 Chrome
+```
+
+---
+
+## 九、MCP：让别的 AI 直接接管工作台
+
+工作台自带一个 MCP Server（18 个工具），Cursor / Claude Desktop / Zed / 自己写的 agent
+都能直接连上来控制它 —— **不用在工作台里再塞一个 AI**。
+
+#### 收藏分类（蒸馏前先归堆）
+
+收藏夹内容杂，同步完会**按标题自动分类**（纯本地规则 `scripts/classify.py`，不花 token、不要模型）：
+英语学习 / 跨境电商 / AI 与工具 / 编程与技术 / 健身与体态 / 求职与升学 / 情感与沟通 /
+认知与心理 / 表达与写作 / 办公与效率 / 生活与娱乐 / 其他。
+
+- 抖音页顶部一排分类 chip：点一下只看这一类，每类标题栏有「选中这类」「整类排队」
+- 分好的类会写进笔记 frontmatter（`分类: X`）并进 tags，Obsidian 里能直接筛
+- 分类规则写在 `scripts/classify.py` 的 `RULES` 里，想加词/加类直接改，改完点「重新分类」
+- 命令行：`python3 scripts/classify.py`（补分类）`--force`（全重分）`--title "标题"`（单条试算）
+- Obsidian 里的总目录 `00 视频笔记索引.md` 也是**按分类归堆**的，用
+  `python3 scripts/rebuild_index.py` 重建（扫一遍库里所有笔记，重写索引）
+- 无人声的视频（纯音乐/纯画面）会登记成 `status: 无语音` 的条目，转写 0 段时任务直接报失败并说明原因，
+  不会再留一个空笔记假装成功
+
+
+```json
+{
+  "mcpServers": {
+    "video-workbench": {
+      "command": "/usr/local/bin/python3",
+      "args": ["/Users/pengzhi/Desktop/工作台搭建/server/mcp_server.py"],
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    }
+  }
+}
+```
+
+纯标准库实现，不用装 MCP SDK；服务没起会自动拉起来。也能走 HTTP：
+`POST http://127.0.0.1:8765/mcp`（JSON-RPC）。
+
+详细工具表、编排套路、排错见 [`docs/MCP接入.md`](docs/MCP接入.md)。
+
+---
+
+## 十、已知限制
+
+1. **本地转写慢**：6 分钟视频要 5–7 分钟。想快就上云端。`medium` 更准但慢 3 倍，`base` 快但错字多。
+2. **抖音靠逆向**：headless Chrome 渲染 + `a_bogus` 签名，抖音改版就可能失效
+   （失效时 `yt-dlp` 那条路会报 `Fresh cookies are needed`）。
+3. **云端时间戳是估算值**，不是真对齐。要精确字幕就用本地。
+4. **蒸馏质量取决于模型**，rules 降级只是骨架。
+5. 主要面向中文视频。英文能转，但提示词是按中文写的。
+6. **抖音登录会过期**（一般几个月）：`wb_douyin_import` / 界面会明确提示「Chrome 登录已过期」，
+   重新扫一次码即可，收藏缓存和跑过的记录都不会丢。
+7. **抖音会改版**：收藏页的 DOM 结构变了，抓取脚本（`scripts/dy_favs.py` 里的 `HARVEST_JS`）要跟着改。

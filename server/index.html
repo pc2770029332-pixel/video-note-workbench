@@ -1,0 +1,1554 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频转笔记 · 工作台</title>
+<style>
+/* ============================================================
+   设计令牌
+   ============================================================ */
+:root{
+  --bg:#0a0d14;
+  --bg-soft:#0e1220;
+  --panel:rgba(22,27,40,.72);
+  --panel-solid:#151a26;
+  --panel-2:rgba(255,255,255,.045);
+  --line:rgba(255,255,255,.085);
+  --line-strong:rgba(255,255,255,.16);
+  --text:#e9edf7;
+  --text-2:#a9b2c7;
+  --text-3:#6d768c;
+  --accent:#7aa2ff;
+  --accent-2:#b18cff;
+  --accent-3:#5eead4;
+  --ok:#4ade80;
+  --warn:#fbbf24;
+  --bad:#fb7185;
+  --glow:0 0 0 1px rgba(122,162,255,.28), 0 18px 60px -20px rgba(80,120,255,.55);
+  --r-lg:20px; --r-md:14px; --r-sm:10px;
+  --pad:26px;
+  --shadow:0 26px 70px -34px rgba(0,0,0,.9);
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+}
+html[data-theme="light"]{
+  --bg:#f4f6fc;
+  --bg-soft:#eef2fb;
+  --panel:rgba(255,255,255,.82);
+  --panel-solid:#ffffff;
+  --panel-2:rgba(12,20,40,.04);
+  --line:rgba(18,28,54,.10);
+  --line-strong:rgba(18,28,54,.20);
+  --text:#141b2d;
+  --text-2:#4a5673;
+  --text-3:#7d879c;
+  --accent:#3b6cf6;
+  --accent-2:#7b57e8;
+  --accent-3:#0d9488;
+  --ok:#12915b;
+  --warn:#b3770a;
+  --bad:#d63a54;
+  --shadow:0 24px 60px -34px rgba(20,40,90,.35);
+}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  color:var(--text);
+  background:var(--bg);
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,textarea,select{font-family:inherit;font-size:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer}
+a{color:inherit;text-decoration:none}
+
+/* ============================================================
+   背景：极光 + 网格 + 颗粒
+   ============================================================ */
+.bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.bg::before,.bg::after,.bg .blob{
+  content:"";position:absolute;border-radius:50%;filter:blur(80px);opacity:.82;
+  will-change:transform;
+}
+.bg .veil{
+  position:absolute;inset:0;
+  background:
+    radial-gradient(120% 70% at 50% -10%,rgba(122,162,255,.16),transparent 60%),
+    radial-gradient(90% 60% at 100% 110%,rgba(177,140,255,.14),transparent 60%),
+    radial-gradient(60% 50% at 0% 100%,rgba(94,234,212,.10),transparent 65%);
+}
+.bg .vig{position:absolute;inset:0;
+  background:radial-gradient(ellipse 100% 90% at 50% 40%,transparent 45%,rgba(0,0,0,.55));}
+.bg::before{
+  width:60vw;height:60vw;left:-14vw;top:-20vw;
+  background:radial-gradient(circle at 30% 30%,rgba(96,140,255,.78),transparent 64%);
+  animation:drift1 26s ease-in-out infinite alternate;
+}
+.bg::after{
+  width:52vw;height:52vw;right:-12vw;top:6vh;
+  background:radial-gradient(circle at 60% 40%,rgba(178,132,255,.62),transparent 62%);
+  animation:drift2 32s ease-in-out infinite alternate;
+}
+.bg .blob.b1{
+  width:44vw;height:44vw;left:22vw;bottom:-22vw;
+  background:radial-gradient(circle at 50% 50%,rgba(86,230,212,.44),transparent 64%);
+  animation:drift3 38s ease-in-out infinite alternate;
+}
+.bg .grid{
+  position:absolute;inset:0;
+  background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);
+  background-size:64px 64px;
+  mask-image:radial-gradient(ellipse 80% 70% at 50% 0%,#000 20%,transparent 78%);
+  -webkit-mask-image:radial-gradient(ellipse 80% 70% at 50% 0%,#000 20%,transparent 78%);
+}
+.bg .grain{
+  position:absolute;inset:0;opacity:.035;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='.55'/></svg>");
+}
+@keyframes drift1{to{transform:translate3d(6vw,4vh,0) scale(1.12)}}
+@keyframes drift2{to{transform:translate3d(-5vw,7vh,0) scale(1.08)}}
+@keyframes drift3{to{transform:translate3d(-6vw,-5vh,0) scale(1.15)}}
+@media (prefers-reduced-motion:reduce){.bg::before,.bg::after,.bg .blob{animation:none}}
+
+/* ============================================================
+   骨架
+   ============================================================ */
+.app{position:relative;z-index:1;height:100%;display:grid;
+  grid-template-columns:264px 1fr;overflow:hidden}
+
+/* ---------- 侧栏 ---------- */
+.side{
+  display:flex;flex-direction:column;gap:18px;padding:22px 16px;
+  border-right:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(18,23,38,.88),rgba(9,12,19,.8));
+  backdrop-filter:blur(18px);
+}
+html[data-theme="light"] .side{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(240,244,253,.75))}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 8px 0}
+.logo{
+  width:34px;height:34px;border-radius:11px;flex:none;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  box-shadow:0 10px 26px -10px var(--accent);
+  display:grid;place-items:center;font-size:17px;
+  animation:softpulse 4s ease-in-out infinite;
+}
+@keyframes softpulse{0%,100%{box-shadow:0 10px 26px -10px rgba(122,162,255,.65)}50%{box-shadow:0 14px 34px -8px rgba(177,140,255,.8)}}
+.brand b{font-size:15px;letter-spacing:.02em}
+.brand small{display:block;font-size:11.5px;color:var(--text-3);letter-spacing:.04em}
+
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav button{
+  display:flex;align-items:center;gap:11px;width:100%;
+  padding:11px 13px;border-radius:12px;color:var(--text-2);
+  font-size:14px;letter-spacing:.01em;transition:.18s;
+}
+.nav button .ico{font-size:15px;width:20px;text-align:center;opacity:.85}
+.nav button:hover{background:var(--panel-2);color:var(--text)}
+.nav button.on{
+  color:var(--text);
+  background:linear-gradient(100deg,rgba(122,162,255,.20),rgba(177,140,255,.10));
+  box-shadow:inset 0 0 0 1px rgba(122,162,255,.28);
+}
+.nav button .badge{margin-left:auto;font-size:11px;padding:1px 7px;border-radius:20px;
+  background:rgba(122,162,255,.18);color:var(--accent)}
+
+.side-card{
+  border:1px solid var(--line);border-radius:var(--r-md);
+  background:var(--panel);padding:13px 14px;
+}
+.side-card h4{margin:0 0 9px;font-size:11.5px;letter-spacing:.14em;color:var(--text-3);
+  font-weight:600;text-transform:uppercase}
+.stat{display:flex;align-items:center;justify-content:space-between;font-size:13px;
+  color:var(--text-2);padding:4px 0}
+.stat b{color:var(--text);font-variant-numeric:tabular-nums;font-weight:600}
+.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:9px}
+
+/* ---------- 主区 ---------- */
+.main{overflow:hidden;display:flex;flex-direction:column}
+.topbar{
+  display:flex;align-items:center;gap:16px;padding:20px 30px 14px;flex:none;
+}
+.topbar h1{margin:0;font-size:19px;letter-spacing:.01em;font-weight:650}
+.topbar .sub{font-size:12.5px;color:var(--text-3);margin-top:1px}
+.pill{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:20px;
+  font-size:12.5px;color:var(--text-2);border:1px solid var(--line);
+  background:var(--panel-2);
+}
+.pill .d{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.pill.bad .d{background:var(--bad);box-shadow:0 0 10px var(--bad)}
+.pill.warn .d{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.spacer{flex:1}
+.ghost{
+  padding:9px 15px;border-radius:11px;border:1px solid var(--line);
+  color:var(--text-2);font-size:13.5px;transition:.18s;background:var(--panel-2);
+}
+.ghost:hover{color:var(--text);border-color:var(--line-strong);transform:translateY(-1px)}
+
+.views{flex:1;overflow:hidden;position:relative}
+.view{position:absolute;inset:0;overflow-y:auto;padding:6px 30px 34px;display:none}
+.view.on{display:block;animation:fadein .28s ease}
+.view > *{max-width:1260px;margin-left:auto;margin-right:auto}
+.view > * + *{margin-top:26px}
+@keyframes fadein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ---------- 卡片 ---------- */
+.card{
+  border:1px solid var(--line);border-radius:var(--r-lg);
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0) 42%),
+    var(--panel);
+  backdrop-filter:blur(22px) saturate(1.15);
+  box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.06);
+  position:relative;
+}
+.card.pad{padding:22px 24px}
+.card h2{margin:0;font-size:15px;font-weight:650;letter-spacing:.01em}
+.card .desc{font-size:12.5px;color:var(--text-3);margin-top:3px}
+
+/* ============================================================
+   工作台视图
+   ============================================================ */
+.ws{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:22px;align-items:start}
+.ws-left,.ws-right{display:flex;flex-direction:column;gap:22px;min-width:0}
+
+textarea, input[type=text], input[type=password], select{
+  width:100%;background:rgba(0,0,0,.22);color:var(--text);
+  border:1px solid var(--line);border-radius:var(--r-md);
+  padding:12px 14px;outline:none;transition:.18s;
+}
+html[data-theme="light"] textarea,html[data-theme="light"] input[type=text],
+html[data-theme="light"] input[type=password],html[data-theme="light"] select{background:rgba(255,255,255,.9)}
+textarea:focus,input:focus,select:focus{border-color:rgba(122,162,255,.65);
+  box-shadow:0 0 0 4px rgba(122,162,255,.13)}
+#urls{min-height:118px;resize:vertical;line-height:1.85;font-size:13.5px}
+.hint{font-size:12.5px;color:var(--text-3);margin:10px 0 0;line-height:1.9}
+.hint b{color:var(--text-2);font-weight:600}
+
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:16px}
+.chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);
+  padding:8px 13px;border-radius:11px;border:1px solid var(--line);background:var(--panel-2)}
+.chk input{accent-color:var(--accent);width:15px;height:15px}
+select.inline{width:auto;padding:6px 10px;border:0;background:transparent;color:var(--text)}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:10px 18px;border-radius:12px;font-size:13.5px;font-weight:600;
+  border:1px solid var(--line);background:var(--panel-2);color:var(--text);
+  transition:.18s;
+}
+.btn:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+.btn.primary{
+  border:0;color:#08101f;
+  background:linear-gradient(120deg,var(--accent),var(--accent-2));
+  box-shadow:0 16px 36px -18px rgba(122,162,255,.9);
+}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.ghostline{background:transparent}
+.btn.sm{padding:7px 13px;font-size:12.5px;border-radius:10px}
+.btn:disabled{opacity:.45;cursor:default;transform:none}
+.push{margin-left:auto}
+
+/* 任务列表 */
+.jobs{display:flex;flex-direction:column;gap:10px;margin-top:14px;max-height:280px;overflow-y:auto;padding-right:4px}
+.job{
+  display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r-md);
+  border:1px solid var(--line);background:var(--panel-2);cursor:pointer;transition:.16s;
+}
+.job:hover{border-color:var(--line-strong);transform:translateX(2px)}
+.job.on{border-color:rgba(122,162,255,.5);background:linear-gradient(100deg,rgba(122,162,255,.14),transparent)}
+.job .t{font-size:13px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job .s{font-size:11.5px;color:var(--text-3);margin-top:2px}
+.jdot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--text-3)}
+.jdot.run{background:var(--accent);animation:pulse 1.3s infinite}
+.jdot.ok{background:var(--ok);box-shadow:0 0 10px rgba(74,222,128,.55)}
+.jdot.bad{background:var(--bad)}
+.jdot.wait{background:var(--warn)}
+.jdot.warn{background:var(--warn);box-shadow:0 0 10px rgba(250,204,21,.4)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* 进度 */
+.steps{display:flex;gap:6px;margin:16px 0 8px}
+.stp{flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;position:relative}
+.stp.done{background:linear-gradient(90deg,var(--accent-3),var(--ok))}
+.stp.now{background:linear-gradient(90deg,var(--accent),rgba(122,162,255,.25));
+  background-size:200% 100%;animation:slide 1.4s linear infinite}
+@keyframes slide{to{background-position:-100% 0}}
+.steplabels{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);letter-spacing:.03em}
+.steplabels .on{color:var(--accent)} .steplabels .ok{color:var(--ok)}
+
+.logbox{
+  margin-top:16px;max-height:190px;overflow-y:auto;border-radius:var(--r-md);
+  background:rgba(0,0,0,.34);border:1px solid var(--line);padding:12px 14px;
+  font:11.8px/1.85 var(--mono);color:#8f9bb3;white-space:pre-wrap;word-break:break-all;
+}
+html[data-theme="light"] .logbox{background:rgba(12,20,40,.055);color:#4a5673}
+.logbox .e{color:var(--bad)}
+
+/* 预览 */
+.pvhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pvhead .ttl{font-size:15px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:52%}
+.tabs{display:flex;gap:3px;background:rgba(0,0,0,.25);border-radius:11px;padding:3px;border:1px solid var(--line)}
+html[data-theme="light"] .tabs{background:rgba(12,20,40,.06)}
+.tab{padding:6px 15px;border-radius:9px;font-size:12.5px;color:var(--text-2)}
+.tab.on{background:var(--panel-2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+video{width:100%;max-height:340px;border-radius:var(--r-md);background:#000;margin-top:16px;display:none}
+.md{font-size:14px;line-height:1.92;color:var(--text);margin-top:14px;max-width:76ch;
+  max-height:calc(100vh - 330px);overflow-y:auto;padding-right:10px}
+.md h1{font-size:22px;margin:6px 0 14px;line-height:1.45;letter-spacing:-.01em}
+.md h2{font-size:16.5px;margin:30px 0 12px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.md h3{font-size:14.5px;margin:22px 0 8px;color:var(--text-2)}
+.md p{margin:11px 0}
+.md ul,.md ol{margin:11px 0;padding-left:24px}
+.md li{margin:6px 0}
+.md blockquote{margin:14px 0;padding:12px 16px;border-left:3px solid var(--accent);
+  background:var(--panel-2);border-radius:0 10px 10px 0;color:var(--text-2)}
+.md table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13px}
+.md th,.md td{border:1px solid var(--line);padding:8px 11px;text-align:left}
+.md th{background:var(--panel-2);font-weight:600}
+.md code{background:var(--panel-2);padding:2px 6px;border-radius:6px;font-size:12.6px;font-family:var(--mono)}
+.md pre{background:rgba(0,0,0,.35);padding:14px;border-radius:12px;overflow-x:auto}
+.md pre code{background:none;padding:0}
+.md hr{border:0;border-top:1px solid var(--line);margin:22px 0}
+.md .ts{display:inline-block;padding:1px 7px;margin:0 2px;border-radius:7px;font-size:11.8px;
+  background:rgba(122,162,255,.16);color:var(--accent);cursor:pointer;font-variant-numeric:tabular-nums}
+.md .ts:hover{background:var(--accent);color:#0a1020}
+.fm{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.fm span{font-size:11.5px;padding:3px 10px;border-radius:20px;background:var(--panel-2);
+  color:var(--text-2);border:1px solid var(--line)}
+.fm span.st{color:var(--ok);border-color:rgba(74,222,128,.35)}
+.empty{color:var(--text-3);font-size:13px;text-align:center;padding:56px 24px;line-height:2}
+#editor{min-height:440px;margin-top:14px;font-family:var(--mono);font-size:12.8px;line-height:1.8;display:none}
+
+/* 历史 */
+.hist{display:grid;grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:16px;margin-top:16px}
+.hitem{padding:16px;border-radius:var(--r-md);border:1px solid var(--line);
+  background:var(--panel-2);cursor:pointer;transition:.16s;min-width:0}
+.hitem:hover{border-color:var(--line-strong);transform:translateY(-2px);box-shadow:var(--shadow)}
+.hitem .n{font-size:13.5px;font-weight:600;line-height:1.55;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hitem .m{font-size:11.5px;color:var(--text-3);margin-top:8px;display:flex;gap:10px;align-items:center}
+.tag{font-size:11px;padding:2px 8px;border-radius:6px;background:rgba(122,162,255,.16);color:var(--accent)}
+.tag.warn{background:rgba(251,191,36,.14);color:var(--warn)}
+
+/* ============================================================
+   抖音收藏视图
+   ============================================================ */
+.dy-top{display:grid;grid-template-columns:1.15fr 1fr;gap:26px;align-items:start}
+/* 三步走：登录 → 同步 → 入队 */
+.steps3{display:flex;flex-direction:column;gap:14px;margin-top:18px}
+.step3{display:flex;gap:13px;align-items:flex-start;
+  padding:13px 15px;border-radius:14px;border:1px solid var(--line);
+  background:linear-gradient(100deg,rgba(122,162,255,.075),rgba(122,162,255,0));
+  transition:.2s}
+.step3:hover{border-color:var(--line-strong)}
+.step3 .n{flex:none;width:23px;height:23px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;color:var(--accent);
+  background:rgba(122,162,255,.16);box-shadow:inset 0 0 0 1px rgba(122,162,255,.3)}
+.step3.done .n{color:var(--ok);background:rgba(74,222,128,.15);box-shadow:inset 0 0 0 1px rgba(74,222,128,.34)}
+.step3 .body{flex:1;min-width:0}
+.step3 .t{font-size:13.5px;font-weight:600;margin-bottom:3px}
+.step3 .d{font-size:12px;color:var(--text-3);line-height:1.75}
+.step3 .acts{display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
+/* 开关 */
+.sw{display:inline-flex;align-items:center;gap:9px;font-size:13px;color:var(--text-2);cursor:pointer}
+.sw input{display:none}
+.sw i{width:38px;height:21px;border-radius:20px;background:rgba(120,130,160,.35);position:relative;
+  transition:.2s;flex:none}
+.sw i::after{content:"";position:absolute;left:2px;top:2px;width:17px;height:17px;border-radius:50%;
+  background:#fff;transition:.2s}
+.sw input:checked + i{background:linear-gradient(90deg,var(--accent),var(--accent-2))}
+.sw input:checked + i::after{transform:translateX(17px)}
+.dy-state{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2);
+  padding:7px 13px;border-radius:20px;border:1px solid var(--line);background:var(--panel-2)}
+.chip b{color:var(--text)}
+.chip.on{border-color:rgba(74,222,128,.4);color:var(--ok)}
+.chip.off{border-color:rgba(251,113,133,.35);color:var(--bad)}
+.qrbox{margin-top:16px;display:none;text-align:center}
+.qrbox img{width:210px;border-radius:14px;border:1px solid var(--line);background:#fff;padding:6px}
+.qrbox .t{font-size:12px;color:var(--text-3);margin-top:8px}
+
+.dycats{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
+.dycat{
+  display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:999px;cursor:pointer;
+  font-size:12.5px;color:var(--text-2);background:rgba(255,255,255,.04);
+  border:1px solid var(--line);transition:.18s;white-space:nowrap}
+.dycat:hover{border-color:rgba(122,162,255,.4);color:var(--text)}
+html[data-theme="light"] .dycat{background:rgba(16,32,64,.03)}
+.dycat.on{background:rgba(122,162,255,.18);border-color:rgba(122,162,255,.55);color:#cfe0ff}
+html[data-theme="light"] .dycat.on{color:#1b4fd8;background:rgba(64,120,255,.12)}
+.dycat b{font-weight:600;color:var(--text);opacity:.85}
+.dycat.on b{color:inherit}
+.dygroup{margin-top:26px}
+.dygroup:first-child{margin-top:14px}
+.cathead{display:flex;align-items:center;gap:12px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.cathead h3{margin:0;font-size:14.5px;letter-spacing:.2px;display:flex;align-items:center;gap:9px}
+.cathead .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 9px rgba(122,162,255,.8)}
+.cathead .n{font-size:12px;color:var(--text-3);font-weight:400}
+.cathead .acts{margin-left:auto;display:flex;gap:8px}
+.cathead .mini{
+  font-size:11.5px;padding:5px 11px;border-radius:8px;cursor:pointer;color:var(--text-2);
+  background:rgba(255,255,255,.05);border:1px solid var(--line);transition:.18s;font-family:inherit}
+.cathead .mini:hover{color:var(--text);border-color:rgba(122,162,255,.45)}
+.hcat{font-size:10.5px;padding:2px 8px;border-radius:999px;margin-left:8px;
+  background:rgba(122,162,255,.14);color:#a8c3ff;border:1px solid rgba(122,162,255,.25)}
+html[data-theme="light"] .hcat{color:#2b57c8;background:rgba(64,120,255,.1);border-color:rgba(64,120,255,.2)}
+.dygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(214px,1fr));gap:16px;margin-top:18px}
+.dycard{
+  position:relative;border-radius:var(--r-md);overflow:hidden;border:1px solid var(--line);
+  background:var(--panel-2);transition:.18s;cursor:pointer;
+}
+.dycard:hover{transform:translateY(-3px);border-color:rgba(122,162,255,.45);box-shadow:var(--shadow)}
+.dycard.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(122,162,255,.32)}
+.dycard .thumb{aspect-ratio:9/13;background:linear-gradient(135deg,#1a2030,#0e1320);overflow:hidden;position:relative}
+html[data-theme="light"] .dycard .thumb{background:linear-gradient(135deg,#e6ebf7,#f6f8fd)}
+.dycard .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.dycard .thumb .none{position:absolute;inset:0;display:grid;place-items:center;color:var(--text-3);font-size:12px}
+.dycard .cap{padding:10px 12px;font-size:12.5px;line-height:1.55;color:var(--text-2);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:42px}
+.dycard .pick{
+  position:absolute;top:9px;left:9px;width:22px;height:22px;border-radius:7px;
+  border:1.5px solid rgba(255,255,255,.55);background:rgba(6,10,18,.55);
+  display:grid;place-items:center;font-size:13px;color:#fff;
+}
+.dycard.sel .pick{background:var(--accent);border-color:var(--accent);color:#08101f}
+.dycard .new{position:absolute;top:9px;right:9px;font-size:10.5px;padding:2px 7px;border-radius:6px;
+  background:rgba(94,234,212,.9);color:#062a26;font-weight:700}
+.dybar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px}
+.dybar .selinfo{font-size:12.5px;color:var(--text-3)}
+
+/* ============================================================
+   抽屉 / 其它
+   ============================================================ */
+.drawer{position:fixed;inset:0;background:rgba(4,7,14,.6);backdrop-filter:blur(3px);
+  display:none;z-index:60}
+.drawer.on{display:block;animation:fadein .2s}
+.drawer .panel{
+  position:absolute;right:0;top:0;bottom:0;width:min(520px,94vw);
+  background:var(--bg-soft);border-left:1px solid var(--line);
+  padding:26px 26px 40px;overflow-y:auto;
+}
+.drawer h3{margin:0;font-size:17px}
+.drawer .sub{font-size:12.5px;color:var(--text-3);margin:4px 0 22px}
+.field{margin-bottom:18px}
+.field label{display:block;font-size:12.5px;color:var(--text-2);margin-bottom:7px}
+.field .note{font-size:11.5px;color:var(--text-3);margin-top:6px;line-height:1.7}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.drawer .foot{display:flex;gap:10px;margin-top:24px;position:sticky;bottom:-26px;
+  padding:14px 0;background:linear-gradient(180deg,rgba(10,13,20,0),var(--bg-soft) 40%)}
+html[data-theme="light"] .drawer .foot{background:linear-gradient(180deg,rgba(244,246,252,0),var(--bg-soft) 40%)}
+.mcpbox{background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;
+  padding:12px 14px;font:11.8px/1.8 var(--mono);color:#9aa6bd;white-space:pre-wrap;
+  word-break:break-all;max-height:230px;overflow:auto}
+html[data-theme="light"] .mcpbox{background:rgba(12,20,40,.05);color:#4a5673}
+.testout{display:none;margin-top:12px;font:11.8px/1.75 var(--mono);color:var(--text-2);
+  background:rgba(0,0,0,.32);border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-all}
+.toast{position:fixed;left:50%;bottom:30px;transform:translate(-50%,12px);
+  background:rgba(24,30,44,.96);border:1px solid var(--line-strong);color:var(--text);
+  padding:11px 20px;border-radius:12px;font-size:13.5px;opacity:0;transition:.24s;
+  pointer-events:none;z-index:99;box-shadow:var(--shadow)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:20px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.22);background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width:1180px){
+  .app{grid-template-columns:78px 1fr}
+  .brand b,.brand small,.nav button span.lbl,.side-card{display:none}
+  .nav button{justify-content:center;padding:13px}
+  .ws,.dy-top{grid-template-columns:1fr}
+  .view{padding:6px 20px 30px}
+  .topbar{padding:18px 20px 12px}
+}
+@media (max-width:720px){
+  .app{grid-template-columns:1fr}
+  .side{flex-direction:row;height:64px;align-items:center;overflow-x:auto;gap:6px;
+    border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}
+  .side-foot{flex-direction:row;margin:0}
+  .nav{flex-direction:row}
+  .nav button{padding:10px}
+  .main{height:calc(100% - 64px)}
+}
+</style>
+</head>
+<body>
+
+<div class="bg">
+  <div class="blob b1"></div>
+  <div class="veil"></div>
+  <div class="grid"></div>
+  <div class="vig"></div>
+  <div class="grain"></div>
+</div>
+
+<div class="app">
+  <!-- ================= 侧栏 ================= -->
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">🎬</div>
+      <div>
+        <b>视频转笔记</b>
+        <small>LOCAL WORKBENCH</small>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button data-view="console" class="on"><span class="ico">◈</span><span class="lbl">工作台</span></button>
+      <button data-view="douyin"><span class="ico">♪</span><span class="lbl">抖音收藏</span>
+        <span class="badge" id="navFavBadge">0</span></button>
+      <button data-view="history"><span class="ico">▤</span><span class="lbl">历史产出</span>
+        <span class="badge" id="navHistBadge">0</span></button>
+    </nav>
+
+    <div class="side-card">
+      <h4>运行状态</h4>
+      <div class="stat"><span>任务在跑</span><b id="stRunning">0</b></div>
+      <div class="stat"><span>历史产出</span><b id="stHistory">0</b></div>
+      <div class="stat"><span>收藏缓存</span><b id="stFavs">0</b></div>
+      <div class="stat"><span>抖音登录</span><b id="stLogin">—</b></div>
+    </div>
+
+    <div class="side-card">
+      <h4>引擎</h4>
+      <div class="stat"><span>转写</span><b id="stAsr">—</b></div>
+      <div class="stat"><span>蒸馏</span><b id="stDistill">—</b></div>
+      <div class="stat"><span>MCP</span><b id="stMcp">—</b></div>
+    </div>
+
+    <div class="side-foot">
+      <button class="btn ghostline sm" onclick="openDrawer()">⚙︎&nbsp; 设置</button>
+      <button class="btn ghostline sm" onclick="toggleTheme()" id="themeBtn">☾&nbsp; 深色</button>
+    </div>
+  </aside>
+
+  <!-- ================= 主区 ================= -->
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <h1 id="pageTitle">工作台</h1>
+        <div class="sub" id="pageSub">把链接丢进来，剩下的它自己跑</div>
+      </div>
+      <div class="spacer"></div>
+      <span class="pill" id="livePill"><span class="d"></span><span id="liveText">就绪</span></span>
+      <button class="ghost" onclick="testModel()">测试模型</button>
+    </div>
+
+    <div class="views">
+      <!-- ---------- 视图 1：工作台 ---------- -->
+      <section class="view on" id="view-console">
+        <div class="ws">
+          <div class="ws-left">
+            <div class="card pad">
+              <h2>投喂链接</h2>
+              <div class="desc">一行一个 · 支持抖音 / B站 / YouTube / 本地文件路径</div>
+              <textarea id="urls" placeholder="https://v.douyin.com/xxxxxxx/
+https://www.bilibili.com/video/BVxxxxxxx
+/Users/you/Movies/某个视频.mp4"></textarea>
+              <div class="row">
+                <label class="chk">转写
+                  <select class="inline" id="optAsr">
+                    <option value="local" selected>本地（离线）</option>
+                    <option value="auto">云端优先 → 本地兜底</option>
+                    <option value="siliconflow">只用云端</option>
+                  </select>
+                </label>
+                <label class="chk"><input type="checkbox" id="optDistill" checked> 蒸馏笔记</label>
+                <label class="chk"><input type="checkbox" id="optPublish" checked> 落进 Obsidian</label>
+                <button class="btn primary push" id="goBtn" onclick="startJobs()">开始处理 →</button>
+              </div>
+              <p class="hint">快捷键 <b>⌘ + Enter</b> 直接开跑。走完全程约 5–8 分钟/条（6 分钟视频，本地转写）。</p>
+            </div>
+
+            <div class="card pad">
+              <div class="pvhead">
+                <h2>任务队列</h2>
+                <span class="spacer"></span>
+                <span class="desc" id="queueHint">没有任务</span>
+              </div>
+              <div class="jobs" id="jobList"></div>
+              <div id="taskArea"></div>
+            </div>
+
+            <div class="card pad" id="quickCard">
+              <h2>一句话联动</h2>
+              <div class="desc">不想手动粘链接？让它自己去抖音收藏夹里捞</div>
+              <div class="row">
+                <button class="btn primary" onclick="syncAndQueue()">⚡️ 同步收藏夹并全部跑</button>
+                <button class="btn" onclick="go('douyin')">去收藏页看看</button>
+              </div>
+              <p class="hint" id="quickHint">第一次要先登录一次抖音（点一下「窗口登录」，扫码即可，之后都免登录）。</p>
+            </div>
+          </div>
+
+          <div class="ws-right">
+            <div class="card pad">
+              <div class="pvhead">
+                <div class="ttl" id="rTitle">笔记预览</div>
+                <div class="spacer"></div>
+                <div class="tabs">
+                  <button class="tab on" id="tabNote" onclick="switchTab('note')">笔记</button>
+                  <button class="tab" id="tabTr" onclick="switchTab('transcript')">转写</button>
+                </div>
+              </div>
+              <div class="acts" id="rActs" style="display:none">
+                <button class="btn sm" onclick="copyNote()">复制</button>
+                <button class="btn sm" onclick="download('md')">.md</button>
+                <button class="btn sm" onclick="download('srt')">.srt</button>
+                <button class="btn sm" onclick="editNote()" id="btnEdit">编辑</button>
+                <button class="btn sm" onclick="openInObsidian()">Obsidian</button>
+                <button class="btn sm" onclick="reveal()">Finder</button>
+              </div>
+              <video id="player" controls preload="metadata"></video>
+              <div class="md" id="mdBody">
+                <div class="empty">左侧开个任务，或者从「历史产出」里挑一条<br>笔记会出现在这里</div>
+              </div>
+              <textarea id="editor"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 视图 2：抖音收藏 ---------- -->
+      <section class="view" id="view-douyin">
+        <div class="dy-top">
+          <div class="card pad">
+            <h2>抖音收藏夹 · 自动同步</h2>
+            <div class="desc">用专用 Chrome 配置档登录一次，之后自动抓收藏，不用再粘链接</div>
+
+            <div class="dy-state">
+              <span class="chip" id="dyLoginChip"><span class="d"></span><span id="dyLoginText">检查登录态…</span></span>
+              <span class="chip" id="dyCacheChip">缓存 <b id="dyCacheCount">0</b> 条</span>
+              <span class="chip" id="dyTimeChip">从未同步</span>
+              <span class="chip" id="dyAutoChip">自动同步 —</span>
+            </div>
+
+            <div class="steps3">
+              <div class="step3" id="step1">
+                <div class="n">1</div>
+                <div class="body">
+                  <div class="t">登录抖音（只需一次）</div>
+                  <div class="d">专用浏览器登一次，登录态存在本机配置档里，之后一直有效。</div>
+                  <div class="acts">
+                    <button class="btn primary sm" onclick="dyLogin('window')">🔓 窗口登录</button>
+                    <button class="btn sm" onclick="dyImport()" id="dyImportBtn">🫱 用 Chrome 登录态</button>
+                    <button class="btn ghostline sm" onclick="dyLogin('qr')">📱 无头扫码</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="step3" id="step2">
+                <div class="n">2</div>
+                <div class="body">
+                  <div class="t">抓收藏夹</div>
+                  <div class="d">自动滚收藏页，把所有视频链接收进本地缓存。</div>
+                  <div class="acts">
+                    <button class="btn primary sm" onclick="dySync()" id="dySyncBtn">↻ 同步收藏</button>
+                    <label class="sw" title="开着就按间隔自动抓 + 自动入队">
+                      <input type="checkbox" id="dyAutoSw" onchange="dyToggleAuto(this.checked)"><i></i>自动同步
+                    </label>
+                    <button class="btn ghostline sm" onclick="dyStop()">关掉浏览器</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="step3" id="step3">
+                <div class="n">3</div>
+                <div class="body">
+                  <div class="t">一键全自动</div>
+                  <div class="d">登录 → 抓收藏 → 新视频排队转写蒸馏，中间不用管。</div>
+                  <div class="acts">
+                    <button class="btn primary sm" onclick="dyOneClick()" id="dyOneBtn">⚡ 一键跑完</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p class="hint" id="dyHint">
+              第一次先登一次（Chrome 里还登着抖音就先点「用 Chrome 登录态」）。之后勾上「自动同步」，
+              工作台自己按间隔抓收藏、把新视频排队，你不用再粘任何链接。
+            </p>
+
+            <div class="qrbox" id="qrBox">
+              <img id="qrImg" alt="抖音登录二维码">
+              <div class="t">用抖音 App 扫这个码（60 秒内有效，过期再点一次）</div>
+            </div>
+          </div>
+
+          <div class="card pad">
+            <h2>批量处理</h2>
+            <div class="desc">勾选要处理的视频，一键灌进队列</div>
+            <div class="row">
+              <label class="chk">转写
+                <select class="inline" id="dyAsr">
+                  <option value="auto" selected>云端优先 → 本地</option>
+                  <option value="local">本地</option>
+                </select>
+              </label>
+              <label class="chk"><input type="checkbox" id="dyPublish" checked> 落 Obsidian</label>
+            </div>
+            <div class="row">
+              <button class="btn primary" onclick="dyQueueSelected()">加入队列（已选 <span id="dySelCount">0</span>）</button>
+              <button class="btn" onclick="dySelectNew()">只选新增</button>
+              <button class="btn ghostline" onclick="dySelectAll()">全选</button>
+              <button class="btn ghostline" onclick="dySelectNone()">清空</button>
+              <button class="btn ghostline" onclick="dyReclassify()" title="按标题重新归类">重新分类</button>
+            </div>
+            <p class="hint">「只选新增」= 这次同步才抓到的视频，不会重复处理已经跑过的。</p>
+          </div>
+        </div>
+
+        <div class="dybar">
+          <h2 style="font-size:15px;margin:0">收藏视频</h2>
+          <span class="selinfo" id="dySelInfo">还没有数据，先点「同步收藏」</span>
+        </div>
+        <div class="dycats" id="dyCats"></div>
+        <div id="dyGroups"></div>
+      </section>
+
+      <!-- ---------- 视图 3：历史 ---------- -->
+      <section class="view" id="view-history">
+        <div class="card pad">
+          <div class="pvhead">
+            <h2>历史产出</h2>
+            <span class="spacer"></span>
+            <button class="btn ghostline sm" id="slimBtn" onclick="slimStart()">🧹 一键瘦身</button>
+            <span class="desc" id="histHint">output 目录里的所有产出</span>
+          </div>
+          <div class="hist" id="histGrid"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 设置抽屉 ================= -->
+<div class="drawer" id="drawer" onclick="if(event.target===this)closeDrawer()">
+  <div class="panel">
+    <h3>设置</h3>
+    <div class="sub">改完点保存，立即生效（写进 .env）</div>
+
+    <div class="field"><label>转写引擎</label>
+      <select id="c_ASR_PROVIDER">
+        <option value="local">本地（离线，不花钱）</option>
+        <option value="siliconflow">硅基流动 SenseVoiceSmall（要额度，快）</option>
+        <option value="groq">Groq Whisper（免费额度 8 小时/天）</option>
+      </select></div>
+
+    <div class="field"><label>本地引擎内核</label>
+      <select id="c_ASR_ENGINE">
+        <option value="sherpa">sherpa-onnx Paraformer（快 8~12 倍，推荐）</option>
+        <option value="faster-whisper">faster-whisper（准但很慢）</option>
+      </select>
+      <div class="note">只对「本地」生效。Paraformer 用 74MB 小模型，纯 CPU 也能几秒转完一段。</div></div>
+
+    <div class="field"><label>硅基流动 API Key</label>
+      <input id="c_SILICONFLOW_API_KEY" type="password" placeholder="留空 = 不修改">
+      <div class="note" id="keyState"></div></div>
+
+    <div class="field"><label>蒸馏服务（快捷预设）</label>
+      <select id="presetSel" onchange="applyPreset(this.value)">
+        <option value="">自定义 / 不预设</option>
+        <option value="zhipu">智谱 GLM-4.7-Flash（免费）</option>
+        <option value="deepseek">DeepSeek 官方（便宜）</option>
+        <option value="siliconflow">硅基流动（要充值）</option>
+        <option value="ollama">本地 Ollama（全离线）</option>
+      </select>
+      <div class="note">选一个会自动填下面的地址和模型名，你只要填 Key。</div></div>
+
+    <div class="field"><label>蒸馏模型</label>
+      <input id="c_DISTILL_MODEL" placeholder="留空 = 用预设里的默认模型"></div>
+
+    <div class="field"><label>蒸馏服务地址（可选）</label>
+      <input id="c_DISTILL_BASE_URL" placeholder="https://open.bigmodel.cn/api/paas/v4"></div>
+
+    <div class="field"><label>蒸馏服务 Key（可选）</label>
+      <input id="c_DISTILL_API_KEY" type="password" placeholder="留空则用上面的硅基流动 Key">
+      <div class="note" id="dkeyState"></div></div>
+
+    <div class="field"><label>Obsidian 库路径</label>
+      <input id="c_OBSIDIAN_VAULT">
+      <div class="note" id="vaultState"></div></div>
+
+    <div class="field"><label>存放子目录</label>
+      <input id="c_OBSIDIAN_SUBDIR"></div>
+
+    <div class="grid2">
+      <div class="field"><label>自动落盘</label>
+        <select id="c_OBSIDIAN_PUBLISH"><option value="on">开</option><option value="off">关</option></select></div>
+      <div class="field"><label>自动瘦身</label>
+        <select id="c_AUTO_SLIM"><option value="on">开（转完删 mp4）</option><option value="off">关（留原片）</option></select></div>
+      <div class="field"><label>保留音频</label>
+        <select id="c_KEEP_VIDEO"><option value="on">保留</option><option value="off">用完全删</option></select></div>
+      <div class="field"><label>本地模型</label>
+        <select id="c_WHISPER_MODEL">
+          <option value="small">small（快）</option>
+          <option value="medium">medium（准，慢 3 倍）</option>
+          <option value="large-v3">large-v3（最准，最慢）</option>
+        </select></div>
+      <div class="field"><label>云端切块秒数</label>
+        <input id="c_ASR_CHUNK_SEC" placeholder="90"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="field"><label>抖音自动同步</label>
+        <select id="c_DOUYIN_AUTOSYNC"><option value="off">关</option><option value="on">开</option></select>
+        <div class="note">开了以后服务自己在后台定时抓收藏夹，新视频自动排队，全程不用管。</div></div>
+      <div class="field"><label>自动同步间隔（分钟）</label>
+        <input id="c_DOUYIN_AUTOSYNC_MIN" placeholder="30"></div>
+    </div>
+
+    <div class="field" style="margin-top:6px">
+      <label>MCP · 给别的 harness 接进来</label>
+      <div class="note" style="margin:0 0 9px">
+        stdio 方式填下面这段（Claude Desktop / Cursor / 其他 harness 都认）；
+        能发 HTTP 的 agent 直接用 <code id="mcpHttp">/mcp</code>
+      </div>
+      <div class="mcpbox" id="mcpConfig">载入中…</div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn sm" onclick="copyMcp()">复制配置</button>
+        <button class="btn sm" onclick="showMcpTools()">看工具清单</button>
+      </div>
+    </div>
+
+    <div class="foot">
+      <button class="btn primary" onclick="saveConfig()">保存</button>
+      <button class="btn" onclick="closeDrawer()">关闭</button>
+    </div>
+    <div class="testout" id="testOut"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   基础工具
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const esc = s => (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const api = async (path, opt) => {
+  const r = await fetch(path, opt);
+  const ct = r.headers.get('content-type')||'';
+  return ct.includes('json') ? r.json() : r.text();
+};
+const post = (path, body) => api(path, {method:'POST', headers:{'Content-Type':'application/json'},
+  body: JSON.stringify(body||{})});
+
+let JOBS = [], HIST = [], DYCACHE = [], DYSEL = new Set(), DYNEW = new Set();
+let CURRENT = null, CUR_DIR = null, TAB = 'note', EDITING = false, VIEW = 'console';
+let DY = {}, HEALTH = {}, CONFIG = {};
+
+const healthOr = d => (HEALTH && HEALTH.mcp_stdio) || d;
+
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2400);
+}
+
+/* ============================================================
+   主题 / 视图
+   ============================================================ */
+function applyTheme(t){
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('wb-theme', t);
+  $('themeBtn').textContent = t === 'dark' ? '☾  深色' : '☀︎  浅色';
+}
+function toggleTheme(){
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+}
+applyTheme(localStorage.getItem('wb-theme') || 'dark');
+
+const TITLES = {
+  console: ['工作台', '把链接丢进来，剩下的它自己跑'],
+  douyin:  ['抖音收藏', '自动抓收藏夹，批量灌进队列'],
+  history: ['历史产出', '所有跑过的视频都在这里'],
+};
+function go(view){
+  VIEW = view;
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-'+view));
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  const [t, s] = TITLES[view]; $('pageTitle').textContent = t; $('pageSub').textContent = s;
+  if(view === 'douyin') dyRefresh();
+  if(view === 'history') renderHistory();
+}
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.view));
+
+/* ============================================================
+   轮询
+   ============================================================ */
+async function poll(){
+  try{
+    JOBS = await api('/api/jobs');
+    renderJobs();
+    const running = JOBS.filter(j => j.status === '运行中' || j.status === '排队中').length;
+    $('stRunning').textContent = running;
+    $('livePill').className = 'pill' + (running ? ' warn' : '');
+    $('liveText').textContent = running ? `${running} 个任务在跑` : '就绪';
+    $('queueHint').textContent = JOBS.length ? `${JOBS.length} 个任务` : '没有任务';
+    if(CURRENT) renderTaskCard(CURRENT);
+  }catch(e){
+    $('livePill').className = 'pill bad'; $('liveText').textContent = '服务断开';
+  }
+  try{
+    HEALTH = await api('/api/health');
+    $('stHistory').textContent = HEALTH.history_count ?? '—';
+    $('stAsr').textContent = HEALTH.asr_provider || '—';
+    $('stDistill').textContent = HEALTH.distill_provider || '—';
+    $('stMcp').textContent = 'HTTP + stdio';
+    $('mcpHttp').textContent = (HEALTH.port ? `http://127.0.0.1:${HEALTH.port}` : '') + '/mcp';
+  }catch(e){}
+}
+
+/* ============================================================
+   任务
+   ============================================================ */
+const statusClass = s => s==='完成'?'ok'
+  : s==='部分完成'?'warn'
+  : s==='失败'||s==='已取消'?'bad'
+  : s==='排队中'?'wait' : 'run';
+
+function renderJobs(){
+  const box = $('jobList');
+  if(!JOBS.length){ box.innerHTML = '<div class="empty" style="padding:26px 10px">还没有任务</div>'; return; }
+  box.innerHTML = JOBS.map(j => `
+    <div class="job ${CURRENT===j.id?'on':''}" onclick="selectJob('${j.id}')">
+      <span class="jdot ${statusClass(j.status)}"></span>
+      <div style="min-width:0;flex:1">
+        <div class="t">${esc(j.title || j.url)}</div>
+        <div class="s">${j.status}${j.pct?` · ${j.pct}%`:''}${j.step?` · ${esc(j.step)}`:''}</div>
+      </div>
+    </div>`).join('');
+}
+
+function selectJob(id){
+  CURRENT = id; CUR_DIR = null; EDITING = false;
+  renderJobs();
+  const j = JOBS.find(x=>x.id===id);
+  if(j) renderTaskCard(id);
+  if(j && j.dir) loadDir(j.dir, j.title, j);
+}
+
+const THRESH = [8,22,68,92,100], STEPNAMES = ['解析','下载','转写','蒸馏','落盘'];
+
+function renderTaskCard(id){
+  const j = JOBS.find(x=>x.id===id); if(!j) return;
+  const pct = j.pct || 0;
+  const steps = THRESH.map(t => `<div class="stp ${pct>=t?'done':(pct>=t-14?'now':'')}"></div>`).join('');
+  const labels = STEPNAMES.map((n,i) => {
+    const t = THRESH[i];
+    return `<span class="${pct>=t?'ok':(pct>=t-14?'on':'')}">${n}</span>`;
+  }).join('');
+  $('taskArea').innerHTML = `
+    <div style="margin-top:18px;padding-top:18px;border-top:1px solid var(--line)">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="jdot ${statusClass(j.status)}"></span>
+        <b style="font-size:13.5px">${esc(j.title || j.url)}</b>
+        <span class="spacer"></span>
+        <span style="font-size:12px;color:var(--text-3)">${j.status} · ${pct}%${j.elapsed?` · ${Math.round(j.elapsed)}s`:''}</span>
+        ${j.status==='运行中'?`<button class="btn sm" onclick="cancelJob('${j.id}')">取消</button>`:''}
+      </div>
+      <div class="steps">${steps}</div>
+      <div class="steplabels">${labels}</div>
+      ${j.error?`<p style="color:var(--bad);font-size:12.5px;margin:12px 0 0">${esc(j.error)}</p>`:''}
+      <div class="logbox" id="logbox">${(j.log||[]).slice(-140).map(l =>
+        `<div class="${/错误|失败|❌/.test(l)?'e':''}">${esc(l)}</div>`).join('') || '等待输出…'}</div>
+    </div>`;
+  const lb = $('logbox'); if(lb) lb.scrollTop = lb.scrollHeight;
+}
+
+async function cancelJob(id){
+  await post('/api/cancel', {id}); toast('已取消'); poll();
+}
+
+async function startJobs(){
+  const raw = $('urls').value.trim();
+  if(!raw){ toast('先粘链接'); go('console'); $('urls').focus(); return; }
+  const urls = raw.split('\n').map(s=>s.trim()).filter(Boolean);
+  $('goBtn').disabled = true;
+  try{
+    const d = await post('/api/run', {
+      urls,
+      asr: $('optAsr').value,
+      distill: $('optDistill').checked ? 'on' : 'off',
+      publish: $('optPublish').checked ? 'on' : 'off',
+    });
+    if(d.error){ toast(d.error); return; }
+    $('urls').value = '';
+    toast(`已加入 ${d.jobs.length} 个任务`);
+    await poll();
+    if(d.jobs.length) selectJob(d.jobs[0]);
+  }catch(e){ toast('启动失败: '+e.message); }
+  finally{ $('goBtn').disabled = false; }
+}
+$('urls').addEventListener('keydown', e => {
+  if((e.metaKey||e.ctrlKey) && e.key === 'Enter') startJobs();
+});
+
+/* ============================================================
+   历史 & 预览
+   ============================================================ */
+async function loadHistory(){
+  try{
+    HIST = await api('/api/history');
+    $('navHistBadge').textContent = HIST.length;
+    $('stHistory').textContent = HIST.length;
+    renderHistory();
+  }catch(e){}
+}
+
+function renderHistory(){
+  const grid = $('histGrid');
+  if(!HIST.length){ grid.innerHTML = '<div class="empty">还没有产出</div>'; return; }
+  grid.innerHTML = HIST.map((h,i) => `
+    <div class="hitem" onclick="pickHistory(${i})">
+      <div class="n">${esc(h.title)}${h.cat?`<span class="hcat">${esc(h.cat)}</span>`:''}</div>
+      <div class="m">
+        <span class="tag ${h.has_note?'':'warn'}">${h.has_note?'已蒸馏':'仅转写'}</span>
+        <span>${new Date(h.mtime*1000).toLocaleDateString('zh-CN')}</span>
+      </div>
+    </div>`).join('');
+}
+function pickHistory(i){
+  const h = HIST[i]; if(!h) return;
+  go('console'); loadDir(h.dir, h.title, null);
+}
+
+async function loadDir(dir, title, job){
+  CUR_DIR = dir; EDITING = false;
+  $('rTitle').textContent = title || dir.split('/').pop();
+  $('rActs').style.display = 'flex';
+  $('editor').style.display = 'none'; $('mdBody').style.display = 'block';
+  $('btnEdit').textContent = '编辑';
+  const v = $('player');
+  let found = null;
+  for(const c of ['视频.mp4','音频.m4a','视频.mov','音频.mp3']){
+    const r = await fetch(`/api/media?dir=${encodeURIComponent(dir)}&file=${encodeURIComponent(c)}`,
+      {method:'HEAD'}).catch(()=>null);
+    if(r && r.ok){ found = c; break; }
+  }
+  if(found){
+    v.style.display='block';
+    v.src = `/api/media?dir=${encodeURIComponent(dir)}&file=${encodeURIComponent(found)}`;
+  }else{ v.style.display='none'; v.removeAttribute('src'); }
+  await switchTab(TAB);
+}
+
+async function switchTab(tab){
+  TAB = tab;
+  $('tabNote').className = 'tab' + (tab==='note'?' on':'');
+  $('tabTr').className = 'tab' + (tab==='transcript'?' on':'');
+  if(!CUR_DIR) return;
+  const file = tab==='note' ? '蒸馏笔记.md' : '转写.txt';
+  try{
+    const d = await api(`/api/note?dir=${encodeURIComponent(CUR_DIR)}&file=${encodeURIComponent(file)}`);
+    if(d.error){ $('mdBody').innerHTML = `<div class="empty">${esc(d.error)}<br>转写稿可能还没出来</div>`; return; }
+    $('mdBody').innerHTML = tab==='note' ? renderNote(d.content) : renderTranscript(d.content);
+  }catch(e){ $('mdBody').innerHTML = `<div class="empty">读取失败: ${esc(e.message)}</div>`; }
+}
+
+function renderFrontmatter(fm){
+  return ['status','tags','aliases','updated'].map(k=>{
+    const m = fm.match(new RegExp('^'+k+':\\s*(.+)$','m'));
+    return m ? `<span class="${k==='status'?'st':''}">${esc(m[1].replace(/^\[|\]$/g,''))}</span>` : '';
+  }).join('');
+}
+
+function mdToHtml(md){
+  const lines = md.split('\n');
+  let out = '', inUl=false, inOl=false, inTable=false, inCode=false;
+  const closeLists = ()=>{ if(inUl){out+='</ul>';inUl=false;} if(inOl){out+='</ol>';inOl=false;} };
+  for(let i=0;i<lines.length;i++){
+    let L = lines[i];
+    if(/^```/.test(L)){ closeLists(); out += inCode?'</code></pre>':'<pre><code>'; inCode=!inCode; continue; }
+    if(inCode){ out += esc(L)+'\n'; continue; }
+    if(/^\s*$/.test(L)){ closeLists(); if(inTable){out+='</table>';inTable=false;} continue; }
+    let m;
+    if(m=L.match(/^(#{1,4})\s+(.*)$/)){ closeLists();
+      if(inTable){out+='</table>';inTable=false;}
+      const lv=m[1].length; out += `<h${lv}>${inline(m[2])}</h${lv}>`; continue; }
+    if(/^---+$/.test(L)){ closeLists(); out+='<hr>'; continue; }
+    if(/^>\s?/.test(L)){ closeLists(); out += `<blockquote>${inline(L.replace(/^>\s?/,''))}</blockquote>`; continue; }
+    if(/^\|/.test(L)){
+      closeLists();
+      const cells = L.split('|').slice(1,-1).map(c=>c.trim());
+      if(/^\|[\s:|-]+\|$/.test(L)){ continue; }
+      if(!inTable){ out+='<table>'; inTable=true;
+        out += '<tr>'+cells.map(c=>`<th>${inline(c)}</th>`).join('')+'</tr>'; continue; }
+      out += '<tr>'+cells.map(c=>`<td>${inline(c)}</td>`).join('')+'</tr>'; continue;
+    }
+    if(inTable){ out+='</table>'; inTable=false; }
+    if(m=L.match(/^\s*[-*]\s+(.*)$/)){ if(!inUl){closeLists();out+='<ul>';inUl=true;} out+=`<li>${inline(m[1])}</li>`; continue; }
+    if(m=L.match(/^\s*\d+\.\s+(.*)$/)){ if(!inOl){closeLists();out+='<ol>';inOl=true;} out+=`<li>${inline(m[1])}</li>`; continue; }
+    closeLists(); out += `<p>${inline(L)}</p>`;
+  }
+  closeLists(); if(inTable) out+='</table>'; if(inCode) out+='</code></pre>';
+  return out;
+
+  function inline(s){
+    return esc(s)
+      .replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g,(m,t)=>`<a class="ts" data-t="${t}">${t}</a>`)
+      .replace(/`([^`]+)`/g,'<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')
+      .replace(/\[\[([^\]]+)\]\]/g,'<code>[[$1]]</code>')
+      .replace(/(^|[^">])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noreferrer" style="color:var(--accent)">$2</a>');
+  }
+}
+
+function renderNote(text){
+  let body = text, fm = '';
+  const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
+  if(m){ fm = m[1]; body = text.slice(m[0].length); }
+  return `<div class="fm">${renderFrontmatter(fm)}</div>` + mdToHtml(body);
+}
+function renderTranscript(text){ return mdToHtml(text.split('\n').slice(0, 400).join('\n')); }
+
+document.addEventListener('click', e=>{
+  const ts = e.target.closest('.ts'); if(!ts) return;
+  const v = $('player');
+  if(!v.src || v.style.display==='none'){ toast('这条没有本地视频可跳转'); return; }
+  const parts = ts.dataset.t.split(':').map(Number);
+  const sec = parts.length===2 ? parts[0]*60+parts[1] : parts[0]*3600+parts[1]*60+parts[2];
+  v.currentTime = sec; v.play();
+});
+
+/* ============================================================
+   笔记操作
+   ============================================================ */
+async function copyNote(){
+  const t = $('editor').style.display==='block' ? $('editor').value : $('mdBody').innerText;
+  await navigator.clipboard.writeText(t); toast('已复制');
+}
+function download(fmt){
+  if(!CUR_DIR) return;
+  window.open(`/api/export?dir=${encodeURIComponent(CUR_DIR)}&fmt=${fmt}`,'_blank');
+}
+async function editNote(){
+  if(!CUR_DIR) return;
+  if(!EDITING){
+    const d = await api(`/api/note?dir=${encodeURIComponent(CUR_DIR)}&file=蒸馏笔记.md`);
+    if(d.error){ toast(d.error); return; }
+    $('editor').value = d.content;
+    $('editor').style.display='block'; $('mdBody').style.display='none';
+    $('btnEdit').textContent='保存'; EDITING=true;
+  }else{
+    await post('/api/note', {dir:CUR_DIR, file:'蒸馏笔记.md', content:$('editor').value});
+    $('editor').style.display='none'; $('mdBody').style.display='block';
+    $('btnEdit').textContent='编辑'; EDITING=false;
+    toast('已保存'); switchTab('note');
+  }
+}
+async function openInObsidian(){
+  const j = JOBS.find(x=>x.id===CURRENT);
+  if(j && j.published){
+    await post('/api/openfile', {path:j.published});
+    toast('已在 Obsidian 打开');
+  }else if(CUR_DIR){
+    await post('/api/reveal', {path:CUR_DIR});
+  }
+}
+async function reveal(){ if(CUR_DIR) await post('/api/reveal', {path:CUR_DIR}); }
+
+/* ============================================================
+   一键瘦身：原片 → 48kbps 单声道音频，删原片
+   ============================================================ */
+let SLIM_TIMER = null;
+async function slimStart(){
+  const plan = await api('/api/slim');
+  if(!plan.count){ toast('没有需要瘦身的原片'); return; }
+  const ok = confirm(
+    `将要处理 ${plan.count} 条视频：\n` +
+    `现有原片 ${plan.current_mb} MB → 处理后约 ${plan.after_mb} MB\n` +
+    `预计节省 ${plan.save_mb} MB（约 ${(plan.current_mb/(plan.after_mb||1)).toFixed(1)} 倍）\n\n` +
+    `转码后会删除原片，播放器自动改用音频；笔记和时间戳不受影响。\n确定开始？`);
+  if(!ok) return;
+  const r = await post('/api/slim', {apply:true});
+  if(!r.ok){ toast(r.error || '启动失败'); return; }
+  toast(`已开始，共 ${r.total} 条`);
+  $('slimBtn').disabled = true;
+  $('slimBtn').textContent = '⏳ 瘦身中 0/' + r.total;
+  pollSlim();
+  SLIM_TIMER = setInterval(pollSlim, 1500);
+}
+async function pollSlim(){
+  const s = await api('/api/slim/status');
+  if(Array.isArray(s.log) && s.log.length) $('histHint').textContent = s.log[s.log.length-1].slice(0,70);
+  $('slimBtn').textContent = `⏳ 瘦身中 ${s.done}/${s.total || '?'}`;
+  if(!s.running){
+    clearInterval(SLIM_TIMER); SLIM_TIMER = null;
+    $('slimBtn').disabled = false;
+    $('slimBtn').textContent = '🧹 一键瘦身';
+    toast(s.saved_mb ? `瘦身完成，省了 ${s.saved_mb} MB` : '瘦身结束');
+    $('histHint').textContent = 'output 目录里的所有产出';
+    if(typeof loadHistory === 'function') loadHistory();
+  }
+}
+
+/* ============================================================
+   抖音收藏
+   ============================================================ */
+function dyChip(el, ok, text){
+  const chip = $(el);
+  chip.className = 'chip ' + (ok === null ? '' : (ok ? 'on' : 'off'));
+  $(text).textContent = arguments[3] || '';
+}
+
+async function dyRefresh(){
+  try{
+    DY = await api('/api/douyin/status');
+    DYCACHE = DY.items || [];
+    const logged = !!DY.logged_in;
+    $('dyLoginChip').className = 'chip ' + (logged ? 'on' : 'off');
+    $('dyLoginText').textContent = logged ? '已登录' : (DY.browser_running ? '未登录（浏览器开着）' : '未登录');
+    $('dyCacheCount').textContent = DYCACHE.length;
+    $('stFavs').textContent = DYCACHE.length;
+    $('navFavBadge').textContent = DYCACHE.length;
+    $('stLogin').textContent = logged ? '已登录' : '未登录';
+    $('dyTimeChip').textContent = DY.fav_updated ? '上次同步 ' + DY.fav_updated : '从未同步';
+    const as = HEALTH.autosync || {};
+    const autoOn = !!HEALTH.douyin_autosync;
+    $('dyAutoChip').className = 'chip ' + (autoOn ? 'on' : '');
+    $('dyAutoChip').textContent = autoOn
+      ? `自动同步 · 每 ${HEALTH.douyin_autosync_min||30} 分钟${as.queued?` · 已排队 ${as.queued}`:''}`
+      : '自动同步 关';
+    $('qrBox').style.display = (DY.qr && !logged) ? 'block' : 'none';
+    if(DY.qr) $('qrImg').src = '/api/douyin/qr?t=' + (DY.qr_mtime||0);
+    if(DY.syncing){
+      $('dySyncBtn').disabled = true; $('dySyncBtn').textContent = '同步中…';
+      $('dyHint').textContent = '正在滚动收藏页抓取，通常 10–30 秒…';
+    }else{
+      $('dySyncBtn').disabled = false; $('dySyncBtn').textContent = '↻ 同步收藏';
+    }
+    if(DY.error) $('dyHint').textContent = '⚠️ ' + DY.error;
+    // 步骤完成态
+    const s1 = $('step1'), s2 = $('step2'), s3 = $('step3');
+    if(s1) s1.className = 'step3' + (logged ? ' done' : '');
+    if(s2) s2.className = 'step3' + (DYCACHE.length ? ' done' : '');
+    if(s3) s3.className = 'step3' + (autoOn && logged && DYCACHE.length ? ' done' : '');
+    if($('dyImportBtn')) $('dyImportBtn').disabled = !!DY.importing;
+    if($('dyAutoSw')) $('dyAutoSw').checked = autoOn;
+    renderDyGrid();
+  }catch(e){}
+}
+
+function dyFeed(items, isNew){
+  DYCACHE = items;
+  DYNEW = new Set(isNew || []);
+  renderDyGrid();
+}
+
+let DYCAT = '全部';
+
+function dyCats(){
+  const m = new Map();
+  DYCACHE.forEach(it => { const c = it.cat || '未分类'; m.set(c, (m.get(c)||0)+1); });
+  return [...m.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
+}
+function renderDyCats(){
+  const box = $('dyCats');
+  if(!DYCACHE.length){ box.innerHTML = ''; return; }
+  box.innerHTML =
+    `<div class="dycat ${DYCAT==='全部'?'on':''}" onclick="dySetCat('全部')">全部 <b>${DYCACHE.length}</b></div>` +
+    dyCats().map(([c,n]) =>
+      `<div class="dycat ${DYCAT===c?'on':''}" onclick="dySetCat('${esc(c)}')">${esc(c)} <b>${n}</b></div>`
+    ).join('');
+}
+function dySetCat(c){ DYCAT = c; renderDyGrid(); }
+
+function dyCard(it){
+  return `
+    <div class="dycard ${DYSEL.has(it.id)?'sel':''}" data-id="${esc(it.id)}" onclick="dyToggle('${esc(it.id)}')">
+      <div class="thumb">
+        ${it.id ? `<img src="/api/cover?id=${encodeURIComponent(it.id)}" loading="lazy" alt="" onerror="this.style.display=('none')">`
+                 : `<div class="none">无封面</div>`}
+      </div>
+      <div class="pick">${DYSEL.has(it.id) ? '✓' : ''}</div>
+      ${DYNEW.has(it.id) ? '<div class="new">NEW</div>' : ''}
+      <div class="cap">${esc(it.title || ('抖音视频 ' + it.id))}</div>
+    </div>`;
+}
+
+function renderDyGrid(){
+  const box = $('dyGroups');
+  renderDyCats();
+  if(!DYCACHE.length){
+    box.innerHTML = `<div class="empty" style="margin-top:18px">
+      还没有收藏数据<br>先点上面的「同步收藏」</div>`;
+    $('dySelInfo').textContent = '还没有数据';
+    $('dySelCount').textContent = 0;
+    return;
+  }
+  const groups = dyCats().filter(([c]) => DYCAT === '全部' || c === DYCAT);
+  box.innerHTML = groups.map(([c,n]) => `
+    <div class="dygroup">
+      <div class="cathead">
+        <h3><span class="dot"></span>${esc(c)}<span class="n">${n} 条</span></h3>
+        <div class="acts">
+          <button class="mini" onclick="dySelectCat('${esc(c)}')">选中这类</button>
+          <button class="mini" onclick="dyQueueCat('${esc(c)}')">整类排队</button>
+        </div>
+      </div>
+      <div class="dygrid">${DYCACHE.filter(it => (it.cat||'未分类')===c).map(dyCard).join('')}</div>
+    </div>`).join('');
+  $('dySelCount').textContent = DYSEL.size;
+  $('dySelInfo').textContent = DYSEL.size
+    ? `已选 ${DYSEL.size} 条 · 共 ${DYCACHE.length} 条`
+    : `共 ${DYCACHE.length} 条 · ${dyCats().length} 个分类，点封面选中`;
+}
+
+function dySelectCat(c){
+  DYCACHE.filter(it => (it.cat||'未分类')===c).forEach(it => DYSEL.add(it.id));
+  renderDyGrid();
+}
+
+async function dyQueueCat(c){
+  const d = await post('/api/douyin/queue', {
+    cat: c,
+    asr: $('dyAsr').value,
+    publish: $('dyPublish').checked ? 'on' : 'off',
+  });
+  if(d.error){ toast(d.error); return; }
+  toast(d.queued ? `「${c}」已加入 ${d.queued} 个任务` + (d.skipped?`，跳过 ${d.skipped} 个跑过的`:'') : '这一类都跑过了');
+  await poll();
+  if(d.jobs && d.jobs.length){ selectJob(d.jobs[0]); go('console'); }
+}
+
+async function dyReclassify(){
+  toast('正在按标题重新分类…');
+  const d = await post('/api/douyin/classify', {force: true});
+  if(d.error){ toast(d.error); return; }
+  await dyRefresh();
+  toast(`已分类 ${d.total} 条 · ${Object.keys(d.cats||{}).length} 个分类`);
+}
+
+function dyToggle(id){
+  DYSEL.has(id) ? DYSEL.delete(id) : DYSEL.add(id);
+  renderDyGrid();
+}
+function dySelectAll(){ DYCACHE.forEach(it=>DYSEL.add(it.id)); renderDyGrid(); }
+function dySelectNone(){ DYSEL.clear(); renderDyGrid(); }
+function dySelectNew(){ DYSEL = new Set(DYNEW); renderDyGrid(); }
+
+async function dyLogin(mode){
+  toast(mode==='window' ? '正在打开 Chrome 窗口…请在里面扫码登录' : '正在截取二维码…');
+  await post('/api/douyin/login', {mode});
+  setTimeout(dyRefresh, 2500);
+  if(mode==='window') go('douyin');
+}
+
+async function dyToggleAuto(on){
+  await post('/api/config', {values:{
+    DOUYIN_AUTOSYNC: on ? 'on' : 'off',
+  }});
+  HEALTH.douyin_autosync = on ? 'on' : 'off';
+  toast(on ? '自动同步已开：以后新收藏会自动排队' : '自动同步已关');
+  await dyRefresh();
+}
+
+async function dyOneClick(){
+  const btn = $('dyOneBtn');
+  btn.disabled = true; btn.textContent = '跑着呢…';
+  try{
+    if(!DY.logged_in){
+      toast('还没登录，先点上面的「窗口登录」扫一次码');
+      $('dyHint').textContent = '还没登录抖音：点第 1 步的「窗口登录」，在弹出的 Chrome 里扫码。';
+      return;
+    }
+    await dySync(true);
+    const ids = (DYCACHE || []).map(i => i.id);
+    if(!ids.length){ toast('收藏夹是空的，没东西可跑'); return; }
+    const d = await post('/api/douyin/queue', {ids, only_new:true});
+    toast(d.queued ? `已排队 ${d.queued} 条${d.skipped?`（跳过 ${d.skipped} 条跑过的）`:''}` : (d.note || '没有新视频'));
+    await poll(); go('console');
+  }finally{
+    btn.disabled = false; btn.textContent = '⚡ 一键跑完';
+  }
+}
+
+async function dyImport(){
+  const btn = $('dyImportBtn');
+  btn.disabled = true; btn.textContent = '读取中…';
+  toast('正在读本机 Chrome 的登录态（首次可能会弹钥匙串授权，点允许）');
+  try{
+    const d = await post('/api/douyin/import', {});
+    await dyRefresh();
+    if(d.ok){
+      toast(`拿到了：已登录，收藏 ${d.fav_count||0} 条`);
+      $('dyHint').textContent = `已从本机 Chrome 继承登录态（写入 ${d.cookies||0} 个 cookie）。`;
+      if((d.fav_count||0) > 0) await dySync(true);
+    }else{
+      toast(d.note || '没拿成，改用窗口登录吧');
+      $('dyHint').textContent = '⚠️ ' + (d.note || '导入失败') + '：点「窗口登录」扫一次码就行。';
+    }
+  }catch(e){
+    toast('导入失败：' + e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = '🫱 用 Chrome 登录态';
+  }
+}
+
+async function dySync(silent){
+  $('dySyncBtn').disabled = true;
+  $('dySyncBtn').textContent = '同步中…';
+  const d = await post('/api/douyin/sync', {limit: 80, only_new: false});
+  if(!d.ok && d.error){ toast(d.error); }
+  const t0 = Date.now();
+  const timer = setInterval(async () => {
+    const s = await api('/api/douyin/sync/status');
+    if(!s.syncing){
+      clearInterval(timer);
+      await dyRefresh();
+      const r = s.result || {};
+      if(r.ok){
+        const newIds = (r.items||[]).map(i=>i.id);
+        DYNEW = new Set(newIds);
+        toast(`同步完成：${r.count} 条${newIds.length?`（新增 ${newIds.length}）`:''}`);
+      }else if(r.need_login){
+        toast('还没登录抖音，先点「窗口登录」');
+        $('dyHint').textContent = '还没登录抖音：点上面的「窗口登录」，在弹出的 Chrome 里扫码。';
+      }else{
+        toast(r.note || '同步没拿到数据');
+        $('dyHint').textContent = '⚠️ ' + (r.note || '同步失败');
+      }
+      await poll();
+    }
+    if(Date.now() - t0 > 300000) clearInterval(timer);
+  }, 1500);
+}
+
+async function dyStop(){
+  await post('/api/douyin/stop', {});
+  toast('已关闭专用 Chrome'); setTimeout(dyRefresh, 800);
+}
+
+async function dyQueueSelected(){
+  if(!DYSEL.size){ toast('先选几条'); return; }
+  const d = await post('/api/douyin/queue', {
+    ids: [...DYSEL],
+    asr: $('dyAsr').value,
+    publish: $('dyPublish').checked ? 'on' : 'off',
+  });
+  if(d.error){ toast(d.error); return; }
+  toast(`已加入 ${d.queued} 个任务`);
+  await poll();
+  if(d.jobs && d.jobs.length) selectJob(d.jobs[0]);
+  go('console');
+}
+
+async function syncAndQueue(){
+  toast('正在抓收藏夹…');
+  const d = await post('/api/douyin/sync', {limit: 80, only_new: true});
+  if(!d.ok && d.error){ toast(d.error); return; }
+  const t0 = Date.now();
+  const timer = setInterval(async () => {
+    const s = await api('/api/douyin/sync/status');
+    if(s.syncing) { if(Date.now()-t0>300000) clearInterval(timer); return; }
+    clearInterval(timer);
+    const r = s.result || {};
+    if(!r.ok){
+      toast(r.need_login ? '还没登录抖音，先去「抖音收藏」登录一次' : (r.note||'同步失败'));
+      if(r.need_login) go('douyin');
+      return;
+    }
+    const ids = (r.items||[]).map(i=>i.id);
+    if(!ids.length){ toast('没有新视频'); return; }
+    const q = await post('/api/douyin/queue', {ids, asr:'auto', publish:'on'});
+    toast(`已把 ${q.queued} 条新收藏加入队列`);
+    await poll();
+    if(q.jobs && q.jobs.length) selectJob(q.jobs[0]);
+  }, 1500);
+}
+
+/* ============================================================
+   设置
+   ============================================================ */
+async function openDrawer(){
+  const c = await api('/api/config');
+  CONFIG = c;
+  ['ASR_PROVIDER','ASR_ENGINE','DISTILL_MODEL','DISTILL_BASE_URL','OBSIDIAN_VAULT','OBSIDIAN_SUBDIR',
+   'OBSIDIAN_PUBLISH','KEEP_VIDEO','AUTO_SLIM','WHISPER_MODEL','ASR_CHUNK_SEC',
+   'DOUYIN_AUTOSYNC','DOUYIN_AUTOSYNC_MIN'].forEach(k=>{
+    const el = $('c_'+k); if(el) el.value = c[k] || '';
+  });
+  $('c_SILICONFLOW_API_KEY').value = '';
+  $('c_DISTILL_API_KEY').value = '';
+  $('keyState').textContent = c.SILICONFLOW_API_KEY_set ? '已设置（留空不改）' : '还没设置';
+  $('dkeyState').textContent = c.DISTILL_API_KEY_set ? '已单独设置（留空不改）' : '未单独设置';
+  $('vaultState').textContent = c.vault_exists ? '✅ 库存在' : '⚠️ 路径不存在';
+
+  const py = c.python || '/usr/local/bin/python3';
+  const mcpPath = c.mcp_stdio || (healthOr('/Users/pengzhi/Desktop/工作台搭建/server/mcp_server.py'));
+  const cfg = { mcpServers: { "video-workbench": {
+    command: py, args: [mcpPath], env: { PYTHONIOENCODING: 'utf-8' } } } };
+  $('mcpConfig').textContent = JSON.stringify(cfg, null, 2) +
+    '\n\n# 能发 HTTP 的 agent 直接：\nPOST ' + location.origin + '/mcp\n' +
+    '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' +
+    '\n\n# 18 个工具：wb_health / wb_queue_videos / wb_wait_jobs / wb_douyin_sync_and_queue ...';
+  $('drawer').classList.add('on');
+}
+function closeDrawer(){ $('drawer').classList.remove('on'); }
+
+async function copyMcp(){
+  await navigator.clipboard.writeText($('mcpConfig').textContent);
+  toast('MCP 配置已复制');
+}
+async function showMcpTools(){
+  const d = await post('/mcp', {jsonrpc:'2.0', id:1, method:'tools/list'});
+  const tools = (d.result && d.result.tools) || [];
+  $('mcpConfig').textContent = tools.map(t => '· ' + t.name + '\n    ' + t.description).join('\n\n');
+  toast(`${tools.length} 个工具`);
+}
+
+async function saveConfig(){
+  const keys = ['ASR_PROVIDER','ASR_ENGINE','SILICONFLOW_API_KEY','DISTILL_MODEL','DISTILL_BASE_URL',
+    'DISTILL_API_KEY','OBSIDIAN_VAULT','OBSIDIAN_SUBDIR','OBSIDIAN_PUBLISH','KEEP_VIDEO','AUTO_SLIM',
+    'WHISPER_MODEL','ASR_CHUNK_SEC','DOUYIN_AUTOSYNC','DOUYIN_AUTOSYNC_MIN'];
+  const body = {};
+  keys.forEach(k=>{ const el=$('c_'+k); if(el && el.value.trim() !== '') body[k]=el.value.trim(); });
+  await post('/api/config', body);
+  toast('已保存'); closeDrawer(); poll();
+}
+
+const PRESETS = {
+  zhipu:       ['https://open.bigmodel.cn/api/paas/v4', 'glm-4.7-flash'],
+  deepseek:    ['https://api.deepseek.com/v1', 'deepseek-chat'],
+  siliconflow: ['https://api.siliconflow.cn/v1', 'deepseek-ai/DeepSeek-V4.1-Flash'],
+  ollama:      ['http://localhost:11434/v1', 'qwen2.5:7b'],
+};
+function applyPreset(name){
+  if(!PRESETS[name]) return;
+  $('c_DISTILL_BASE_URL').value = PRESETS[name][0];
+  $('c_DISTILL_MODEL').value = PRESETS[name][1];
+  toast('已套用预设，记得填 Key');
+}
+
+async function testModel(){
+  const out = $('testOut');
+  $('drawer').classList.add('on');
+  out.style.display='block'; out.textContent='测试中…';
+  const d = await post('/api/test', {what:'model'});
+  out.textContent = d.output || (d.ok ? '可用' : '不可用');
+  toast(d.output && d.output.indexOf('可用')===0 ? '模型可用' : '模型不可用，看设置里的说明');
+}
+
+/* ============================================================
+   启动
+   ============================================================ */
+(async function boot(){
+  await poll();
+  await loadHistory();
+  await dyRefresh();
+  if(HIST.length) loadDir(HIST[0].dir, HIST[0].title, null);
+})();
+setInterval(poll, 1500);
+setInterval(loadHistory, 9000);
+setInterval(()=>{ if(VIEW === 'douyin') dyRefresh(); }, 4000);
+</script>
+</body>
+</html>
