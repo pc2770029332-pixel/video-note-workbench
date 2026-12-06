@@ -251,10 +251,14 @@ def resolve_and_download(target, opts):
         work = os.path.join(OUT_ROOT, name)
         os.makedirs(work, exist_ok=True)
         step("download", "下载音频")
-        code, _ = run(["yt-dlp", "-f", "bestaudio[ext=m4a]/bestaudio", "-x",
-                       "--audio-format", "m4a", "--no-playlist",
-                       "-o", os.path.join(work, "音频.%(ext)s"), target])
+        # 不要 -x / --audio-format：那一步要调 ffmpeg 转码，本机没装 ffmpeg 就直接报错，
+        # 而文件其实已经完整下下来了（B站 38 分钟的片子 27MB 一秒下完，然后栽在转码上）。
+        # 转写脚本用的是 PyAV，m4a / webm / opus 都能直接解，保持原扩展名就行。
+        code, out = run(["yt-dlp", "-f", "bestaudio[ext=m4a]/bestaudio", "--no-playlist",
+                         "-o", os.path.join(work, "音频.%(ext)s"), target])
         if code != 0:
+            if "ffmpeg" in (out or "") or "ffprobe" in (out or ""):
+                fail("下载失败：这一步需要 ffmpeg，本机没有装。装一个（brew install ffmpeg）再试")
             fail("下载失败。B站/YouTube 可能需要登录，先导 Cookie 或在 .env 里配 YTDLP_COOKIES")
         media = None
         for name2 in os.listdir(work):
@@ -266,8 +270,8 @@ def resolve_and_download(target, opts):
                 "author": "", "duration": ""}
         with open(os.path.join(work, "信息.txt"), "w", encoding="utf-8") as f:
             f.write(f"标题: {info['title']}\n平台: {info['platform']}\n来源: {target}\n")
-            if flags.get("cat"):
-                f.write(f"分类: {flags['cat']}\n")
+            if opts.get("cat"):
+                f.write(f"分类: {opts['cat']}\n")
         return work, media, info
 
     fail("不认识的链接。支持抖音、B站、YouTube，或本地文件路径")
