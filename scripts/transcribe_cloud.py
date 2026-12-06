@@ -11,9 +11,9 @@ provider: siliconflow | groq    （省略时读环境变量 ASR_PROVIDER，再�
 设计要点:
   1. 用 PyAV 解码音频（不需要 ffmpeg），按「能量最低点」切块，每块约 90 秒。
      切点落在静音处，避免把一句话劈成两半。
-  2. 每块单独上传转写，记录该块起始秒数 -> 自己拼出时间戳。
-     这是因为硅基流动的接口只返回 {"text": "..."}，不提供任何时间信息。
-  3. 失败重试 + 指数退避；彻底失败时以非 0 退出，由 summarize.sh 回退到本地 whisper。
+  2. Groq 走 verbose_json，能拿到按语音活动切好的段 + 每段真实起止秒数（时间戳准）。
+     硅基流动的接口只返回 {"text": "..."}，没有任何时间信息，只能按字数比例估算。
+  3. 失败重试 + 指数退避；彻底失败时以非 0 退出，由 pipeline 回退到本地 whisper。
 
 环境变量:
     SILICONFLOW_API_KEY / GROQ_API_KEY   见根目录 .env
@@ -48,6 +48,9 @@ PROVIDERS = {
         "model": "whisper-large-v3-turbo",
         "key_env": "GROQ_API_KEY",
         "name": "Groq whisper-large-v3-turbo",
+        # Groq 支持 verbose_json：能拿到按语音活动切好的段，每段自带起止秒数。
+        # 硅基流动只回 {"text": "..."}，没有任何时间信息，只能按字数估算。
+        "verbose": True,
     },
 }
 
@@ -169,6 +172,58 @@ def call_api(cfg, api_key, mp3_bytes, filename="chunk.mp3"):
             )
             if resp.status_code == 200:
                 return (resp.json().get("text") or "").strip()
+            body = resp.text[:300]
+            if resp.status_code in (401, 403):
+                raise RuntimeError(f"密钥无效或无权限 (HTTP {resp.status_code}): {body}")
+            if resp.status_code == 429 or resp.status_code >= 500:
+                last_err = f"HTTP {resp.status_code}: {body}"
+                time.sleep(2 ** attempt)
+                continue
+            raise RuntimeError(f"接口报错 (HTTP {resp.status_code}): {body}")
+        except requests.RequestException as exc:
+            last_err = f"{type(exc).__name__}: {exc}"
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"重试 3 次仍失败: {last_err}")
+
+
+def call_api_verbose(cfg, api_key, mp3_bytes, filename="chunk.mp3"):
+    """走 verbose_json 拿「带真实时间戳的分段」。
+
+    返回 [(start_sec, end_sec, text), ...]，时间是**相对这一块音频**的秒数，
+    调用方加上块的起始偏移就是绝对时间。
+
+    比「整块纯文本 + 按字数比例估算」准得多：实测和本地 sherpa 的结果几乎逐句对齐。
+    注意：给 whisper 加「请加标点」的 prompt 虽然能出标点，但会让分段塌成一整段
+    （时间戳全丢），所以这里**故意不加 prompt**——分段本身就充当了句读。
+    """
+    headers = {"Authorization": f"Bearer {api_key}"}
+    data = {
+        "model": cfg["model"],
+        "response_format": "verbose_json",
+        "timestamp_granularities[]": "segment",
+    }
+    last_err = None
+    for attempt in range(1, 4):
+        try:
+            resp = requests.post(
+                cfg["url"], headers=headers,
+                files={"file": (filename, mp3_bytes, "audio/mpeg")},
+                data=data, timeout=240,
+            )
+            if resp.status_code == 200:
+                segs = resp.json().get("segments") or []
+                out = []
+                for s in segs:
+                    t = clean_text((s.get("text") or "").strip())
+                    if not t:
+                        continue
+                    try:
+                        a = float(s.get("start") or 0)
+                        b = float(s.get("end") or a)
+                    except (TypeError, ValueError):
+                        continue
+                    out.append((a, max(b, a), t))
+                return out
             body = resp.text[:300]
             if resp.status_code in (401, 403):
                 raise RuntimeError(f"密钥无效或无权限 (HTTP {resp.status_code}): {body}")
@@ -336,17 +391,41 @@ def main():
     print(f"[{time.strftime('%H:%M:%S')}] 共 {len(chunks)} 块，开始上传转写 ...", flush=True)
 
     lines = []
+    real_ts = 0
     for idx, (s, e) in enumerate(chunks, 1):
         seg_start, seg_end = s / SAMPLE_RATE, e / SAMPLE_RATE
         mp3 = encode_mp3(pcm[s:e])
         t1 = time.time()
+
+        segs = None
+        if cfg.get("verbose"):
+            try:
+                segs = call_api_verbose(cfg, key, mp3, f"chunk{idx}.mp3")
+            except Exception as exc:          # 分段模式失败就退回整段估算，不中断任务
+                print(f"  ⚠️ {idx}/{len(chunks)} 分段模式失败（{exc}），本块改用整段估算",
+                      flush=True)
+                segs = None
+
+        if segs is not None:
+            if not segs:
+                print(f"  ⚠️ {idx}/{len(chunks)} [{fmt(seg_start)} -> {fmt(seg_end)}] 空文本",
+                      flush=True)
+                continue
+            for a, b, t in segs:
+                lines.append(f"[{fmt(seg_start + a)} -> {fmt(seg_start + b)}] {t}")
+            real_ts += len(segs)
+            chars = sum(len(t) for _, _, t in segs)
+            print(f"  ✅ {idx}/{len(chunks)} [{fmt(seg_start)} -> {fmt(seg_end)}] "
+                  f"{chars}字/{len(segs)}段 真时间戳 {time.time()-t1:.1f}s", flush=True)
+            continue
+
         raw = call_api(cfg, key, mp3, f"chunk{idx}.mp3")
         text = clean_text(raw)
         if text:
             sub = emit_sentences(text, seg_start, seg_end)
             lines.extend(sub)
             print(f"  ✅ {idx}/{len(chunks)} [{fmt(seg_start)} -> {fmt(seg_end)}] "
-                  f"{len(text)}字/{len(sub)}句 {time.time()-t1:.1f}s", flush=True)
+                  f"{len(text)}字/{len(sub)}句 估算时间戳 {time.time()-t1:.1f}s", flush=True)
         else:
             print(f"  ⚠️ {idx}/{len(chunks)} [{fmt(seg_start)} -> {fmt(seg_end)}] 空文本", flush=True)
 
@@ -357,8 +436,14 @@ def main():
         f.write("\n".join(lines))
 
     elapsed = time.time() - t0
+    if real_ts and real_ts == len(lines):
+        kind = "真时间戳"
+    elif real_ts:
+        kind = f"混合（{real_ts}/{len(lines)} 段真时间戳）"
+    else:
+        kind = "估算时间戳"
     print(f"[{time.strftime('%H:%M:%S')}] 完成，用时 {elapsed/60:.1f} 分钟，"
-          f"共 {len(lines)} 段 -> {out_path}", flush=True)
+          f"共 {len(lines)} 段（{kind}） -> {out_path}", flush=True)
 
 
 if __name__ == "__main__":

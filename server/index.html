@@ -555,9 +555,9 @@ https://www.bilibili.com/video/BVxxxxxxx
               <div class="row">
                 <label class="chk">转写
                   <select class="inline" id="optAsr">
-                    <option value="local" selected>本地（离线）</option>
+                    <option value="local">本地（离线）</option>
                     <option value="auto">云端优先 → 本地兜底</option>
-                    <option value="groq">云端 · Groq（免费）</option>
+                    <option value="groq" selected>云端 · Groq（免费）</option>
                     <option value="siliconflow">云端 · 硅基流动</option>
                   </select>
                 </label>
@@ -1521,6 +1521,9 @@ async function saveConfig(){
   keys.forEach(k=>{ const el=$('c_'+k); if(el && el.value.trim() !== '') body[k]=el.value.trim(); });
   await post('/api/config', body);
   toast('已保存'); closeDrawer(); poll();
+  // 主界面的「转写」下拉跟着设置里的默认引擎走，省得两边不一致
+  const p = ($('c_ASR_PROVIDER') && $('c_ASR_PROVIDER').value || '').toLowerCase();
+  if($('optAsr') && ['local','auto','groq','siliconflow'].includes(p)) $('optAsr').value = p;
 }
 
 const PRESETS = {
@@ -1559,6 +1562,12 @@ async function testAsr(){
    ============================================================ */
 (async function boot(){
   await poll();
+  // 打开页面时，转写下拉默认跟着设置里的引擎走（别再固定写死成「本地」）
+  try{
+    const c = await api('/api/config');
+    const v = ((c && c.ASR_PROVIDER) || '').toLowerCase();
+    if($('optAsr') && ['local','auto','groq','siliconflow'].includes(v)) $('optAsr').value = v;
+  }catch(e){}
   await loadHistory();
   await dyRefresh();
   if(HIST.length) loadDir(HIST[0].dir, HIST[0].title, null);
