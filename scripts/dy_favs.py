@@ -651,7 +651,8 @@ CLI_BIN = (os.environ.get("DOUYIN_CLI_BIN")
            or shutil.which("douyin-open-cli")
            or os.path.join(HOME, ".local", "bin", "douyin-open-cli"))
 CLI_TIMEOUT = int(os.environ.get("DOUYIN_CLI_TIMEOUT", "40"))
-EXTRA_KEYS = ("likes", "comments", "collects", "shares", "author", "share_url")
+EXTRA_KEYS = ("likes", "comments", "collects", "shares", "author", "share_url",
+              "desc", "cat")
 
 
 def cli_available():
@@ -705,9 +706,18 @@ def _official_item(it):
     stats = info.get("StatisticsInfo") or {}
     covers = ((info.get("VideoInfo") or {}).get("Cover") or {}).get("UrlList") or []
     share = (info.get("ShareInfo") or {}).get("Url") or ""
+    desc = (base.get("Desc") or "").strip()
     title = (base.get("ItemTitle") or "").strip()
-    if not title:
-        title = (base.get("Desc") or "").strip().split("\n")[0][:80]
+    if title:
+        # 官方 ItemTitle 会把 hashtag 砍掉，而 classify.py 的分类规则恰恰靠
+        # #ai / #gemini / #英语 这类词命中。Chrome 通道抓的是完整卡片文案，
+        # 所以这里必须把 Desc 里的 hashtag 补回标题，否则分类会大面积退化成「其他」。
+        tags = [t for t in re.findall(r"#[^\s#]+", desc) if t.lower() not in title.lower()]
+        if tags:
+            title = (title + " " + " ".join(tags)).strip()
+    else:
+        # 没有 ItemTitle 时用 Desc 首行（本身就带 hashtag），别只留一堆标签
+        title = desc.split("\n")[0][:80].strip()
     author = ""
     for v in (it.get("RelatedUserInfo") or {}).values():
         nick = ((v or {}).get("BaseInfo") or {}).get("Nickname")
@@ -727,6 +737,7 @@ def _official_item(it):
         "shares": stats.get("ShareCountI64"),
         "author": author,
         "share_url": share,
+        "desc": desc,
     }
     return rec
 
