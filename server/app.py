@@ -1129,9 +1129,26 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/test":
             what = self._json_body().get("what", "model")
-            script = "transcribe_cloud.py" if what == "asr" else None
             if what == "asr":
-                cmd = [PY, os.path.join(SCRIPTS, script), "--selftest"]
+                # 只有 siliconflow / groq 才是云端引擎。local 表示离线跑，
+                # 以前这里会把 "local" 直接丢给转写脚本，结果报一句莫名其妙的
+                # 「未知 provider: local」——用户以为云端坏了，其实压根没开云端。
+                cfg = read_env()
+                provider = (cfg.get("ASR_PROVIDER") or "").strip().lower()
+                if provider == "auto":
+                    provider = "siliconflow"   # auto 的先试目标就是它
+                if provider not in ("siliconflow", "groq"):
+                    return self._send(200, {"ok": False, "output": (
+                        "当前转写引擎是「本地离线」（%s），没有启用云端，所以没有云端可测。\n"
+                        "本地转写不受影响，只是慢一些。\n"
+                        "要测云端：设置 → 转写引擎 → 改成 siliconflow 或 groq，填好密钥再点一次。"
+                        % (provider or "未设置"))})
+                key_name = "SILICONFLOW_API_KEY" if provider == "siliconflow" else "GROQ_API_KEY"
+                if not (cfg.get(key_name) or "").strip():
+                    return self._send(200, {"ok": False, "output": (
+                        "转写引擎选了 %s，但 %s 是空的，跑不了。\n"
+                        "去对应平台注册拿一个 Key 填进设置里。" % (provider, key_name))})
+                cmd = [PY, os.path.join(SCRIPTS, "transcribe_cloud.py"), "--selftest", provider]
             else:
                 cmd = [PY, "-c",
                        "import sys; sys.path.insert(0, %r);"

@@ -970,8 +970,9 @@ def do_status():
         "profile": PROFILE,
     }
     # 官方通道状态：装了没、登录了没、还能用多久。
-    # 用短 timeout 探，CLI 启动慢的环境里别把整个 status 卡住。
-    ok, why = cli_login_state(timeout=8)
+    # 这个 CLI 是 19MB 的 Go 二进制，冷启动 + 联网查登录态实测要 11~15 秒，
+    # 以前给 8 秒必然超时，状态页永远显示「未确认」。
+    ok, why = cli_login_state(timeout=25)
     result["official"] = {"available": cli_available(), "usable": ok, "note": why,
                           "bin": CLI_BIN if cli_available() else ""}
     if running:

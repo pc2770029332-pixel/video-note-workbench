@@ -16,7 +16,21 @@ PY=/usr/local/bin/python3
 [ -x "$PY" ] || PY="$(command -v python3)"
 
 if [ -f "$ROOT/.env" ]; then
-  set -a; . "$ROOT/.env"; set +a
+  # 不能直接 source：.env 里有带空格的值（SHERPA_TERMS=Codex RPA SKU ...），
+  # 被 shell 当成命令执行，会报 "RPA: command not found" 并让 --check 整个跑不起来。
+  # 交给 python 解析后逐条 export，带空格/引号的值也能安全传下去。
+  eval "$("$PY" - "$ROOT/.env" <<'PYEOF'
+import shlex, sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    k, v = line.split("=", 1)
+    k, v = k.strip(), v.strip().strip('"').strip("'")
+    if k:
+        print("export %s=%s" % (k, shlex.quote(v)))
+PYEOF
+)"
 fi
 
 case "$1" in
@@ -28,7 +42,7 @@ case "$1" in
     exec "$PY" "$ROOT/server/app.py"
     ;;
   ""|-h|--help)
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
     echo
     echo "当前转写引擎: ${ASR_PROVIDER:-local}"
     exit 0

@@ -322,7 +322,13 @@ def transcribe(media, dest, mode):
     if mode == "local":
         return run_local_or_fail()
 
-    provider = mode if mode not in ("auto", "") else os.environ.get("ASR_PROVIDER", "siliconflow")
+    # 「云端优先」必须真的去试云端：以前这里直接读 ASR_PROVIDER，读到 local
+    # 就静默转成本地，等于选了 auto 也从没试过云端（白等 5 分钟本地转写）。
+    if mode not in ("auto", ""):
+        provider = mode
+    else:
+        configured = (os.environ.get("ASR_PROVIDER") or "").strip().lower()
+        provider = configured if configured in ("siliconflow", "groq") else "siliconflow"
     if provider == "local":
         return run_local_or_fail()
 

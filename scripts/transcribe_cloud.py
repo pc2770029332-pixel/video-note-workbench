@@ -263,6 +263,17 @@ def emit_sentences(text, seg_start, seg_end, maxlen=60):
 def resolve_provider(argv_provider=None):
     name = argv_provider or os.environ.get("ASR_PROVIDER") or "siliconflow"
     name = name.strip().lower()
+    if name in ("local", "本地", "offline"):
+        # 这是「本地引擎」的配置值，不是云端服务名。以前会报「未知 provider: local」，
+        # 让人以为云端挂了，其实是压根没开云端。
+        raise SystemExit(
+            "当前转写引擎配的是「本地离线」（local），这个脚本只跑云端。\n"
+            "本机能离线转写，不受影响；要测云端就指定引擎：\n"
+            "  python3 scripts/transcribe_cloud.py --selftest siliconflow\n"
+            "  python3 scripts/transcribe_cloud.py --selftest groq"
+        )
+    if name == "auto":
+        name = "siliconflow"      # auto 的先试目标
     if name not in PROVIDERS:
         raise SystemExit(f"未知 provider: {name}（可选: {', '.join(PROVIDERS)}）")
     cfg = dict(PROVIDERS[name])
