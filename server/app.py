@@ -78,7 +78,7 @@ CONFIG_KEYS = [
     ("DISTILL_BASE_URL", ""),
     ("DISTILL_API_KEY", ""),
     ("DISTILL_MAX_TOKENS", "8192"),
-    ("OBSIDIAN_VAULT", "/Users/pengzhi/知识库/AI 知识库"),
+    ("OBSIDIAN_VAULT", os.path.join(os.path.expanduser("~"), "知识库/AI 知识库")),
     ("OBSIDIAN_SUBDIR", "06 文档与内容/视频蒸馏"),
     ("OBSIDIAN_PUBLISH", "on"),
     ("KEEP_VIDEO", "on"),

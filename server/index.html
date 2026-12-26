@@ -1491,7 +1491,7 @@ async function openDrawer(){
   $('vaultState').textContent = c.vault_exists ? '✅ 库存在' : '⚠️ 路径不存在';
 
   const py = c.python || '/usr/local/bin/python3';
-  const mcpPath = c.mcp_stdio || (healthOr('/Users/pengzhi/Desktop/工作台搭建/server/mcp_server.py'));
+  const mcpPath = c.mcp_stdio || (healthOr('~/Desktop/工作台搭建/server/mcp_server.py'));
   const cfg = { mcpServers: { "video-workbench": {
     command: py, args: [mcpPath], env: { PYTHONIOENCODING: 'utf-8' } } } };
   $('mcpConfig').textContent = JSON.stringify(cfg, null, 2) +

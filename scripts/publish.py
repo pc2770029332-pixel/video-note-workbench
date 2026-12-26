@@ -6,7 +6,7 @@
     python3 publish.py <笔记.md> [--transcript=转写.txt] [--title=视频标题]
 
 环境变量:
-    OBSIDIAN_VAULT   库根目录（默认 /Users/pengzhi/知识库/AI 知识库）
+    OBSIDIAN_VAULT   库根目录（默认 ~/知识库/AI 知识库）
     OBSIDIAN_SUBDIR  存放目录（默认 "06 文档与内容/视频蒸馏"）
 
 做的事:
@@ -23,7 +23,7 @@ import sys
 import datetime
 import shutil
 
-DEFAULT_VAULT = "/Users/pengzhi/知识库/AI 知识库"
+DEFAULT_VAULT = os.path.join(os.path.expanduser("~"), "知识库/AI 知识库")
 DEFAULT_SUBDIR = "06 文档与内容/视频蒸馏"
 
 

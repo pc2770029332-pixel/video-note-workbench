@@ -45,7 +45,7 @@
 | `蒸馏笔记.md` | Obsidian 笔记，frontmatter 齐全 |
 | `信息.txt` | 标题、来源、时长、抓取时间 |
 
-Obsidian 那边（默认 `/Users/pengzhi/知识库/AI 知识库`）：
+Obsidian 那边（默认 `~/知识库/AI 知识库`）：
 
 ```
 06 文档与内容/
@@ -259,7 +259,7 @@ python3 scripts/dy_favs.py stop            # 关掉专用 Chrome
   "mcpServers": {
     "video-workbench": {
       "command": "/usr/local/bin/python3",
-      "args": ["/Users/pengzhi/Desktop/工作台搭建/server/mcp_server.py"],
+      "args": ["~/Desktop/工作台搭建/server/mcp_server.py"],
       "env": { "PYTHONIOENCODING": "utf-8" }
     }
   }

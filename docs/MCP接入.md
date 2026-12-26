@@ -14,7 +14,7 @@
   "mcpServers": {
     "video-workbench": {
       "command": "/usr/local/bin/python3",
-      "args": ["/Users/pengzhi/Desktop/工作台搭建/server/mcp_server.py"],
+      "args": ["~/Desktop/工作台搭建/server/mcp_server.py"],
       "env": { "PYTHONIOENCODING": "utf-8" }
     }
   }
@@ -151,8 +151,8 @@ wb_wait_jobs{timeout:1800}
         serverName: workbench
         transport: stdio
         command: /usr/local/bin/python3
-        args: ['/Users/pengzhi/Desktop/工作台搭建/server/mcp_server.py']
-        cwd: /Users/pengzhi/Desktop/工作台搭建
+        args: ['~/Desktop/工作台搭建/server/mcp_server.py']
+        cwd: ~/Desktop/工作台搭建
         env:
           PYTHONIOENCODING: utf-8
           HOME: !!js process.env.HOME ?? ''
